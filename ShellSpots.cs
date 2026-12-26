@@ -144,11 +144,15 @@ namespace CatCursorDesktop {
   public string Data {get{return data;}}
   Timer timer;
   int generation,busy;
-  public void Start(Rectangle area,Rectangle desktop,double scale){
-   Stop();int token=generation;
+  public void Start(Rectangle area,Rectangle desktop,double scale,bool detectLines=false){
+   Stop();int token=generation,cycle=0;string lines="-";
    timer=new Timer(delegate{
     if(Interlocked.Exchange(ref busy,1)!=0)return;
-    try{string next=Scan(area,desktop,scale);if(token==Volatile.Read(ref generation))data=next;}
+    try{string next=Scan(area,desktop,scale);if(detectLines&&cycle++%6==0){
+      lines="-";
+      try{lines=ScreenLines(area,desktop,scale);}catch(Exception ex){Trace.WriteLine(ex.GetType().Name);}
+     }
+     if(token==Volatile.Read(ref generation))data=lines=="-"?next:next=="-"?lines:next+";"+lines;}
     catch(Exception e){Trace.WriteLine(e.GetType().Name);}
     finally{Interlocked.Exchange(ref busy,0);}
    },null,0,350);
@@ -156,6 +160,47 @@ namespace CatCursorDesktop {
   public void Stop(){
    Interlocked.Increment(ref generation);
    if(timer!=null){timer.Dispose();timer=null;}data="-";
+  }
+  static string ScreenLines(Rectangle area,Rectangle desktop,double scale){
+   using(var image=new Bitmap(area.Width,area.Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb)){
+    using(var g=Graphics.FromImage(image))g.CopyFromScreen(area.Location,Point.Empty,area.Size);
+    return Lines(image,area.X-desktop.X,area.Y-desktop.Y,scale);
+   }
+  }
+  // Sample every third column but every row, including one-pixel separators.
+  internal static string Lines(Bitmap image,int ox,int oy,double scale){
+   int w=image.Width,h=image.Height,pad=(int)(48*scale),minimum=Math.Max(168,(int)(180*scale));
+   var map=image.LockBits(new Rectangle(0,0,w,h),System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+   var found=new List<Rectangle>();
+   try{
+    int[] prev=new int[w],row=new int[w];
+    int first=Math.Max(1,(int)(108*scale));
+    if(first>=h)return "-";
+    Marshal.Copy(IntPtr.Add(map.Scan0,(first-1)*map.Stride),prev,0,w);
+    for(int y=first;y<h-16;y++){
+     Marshal.Copy(IntPtr.Add(map.Scan0,y*map.Stride),row,0,w);
+     int start=0,sign=0;
+     for(int x=0;x<w+3;x+=3){
+      int d=0;
+      if(x<w){
+       int a=row[x],b=prev[x];
+       d=((a>>16)&255)-((b>>16)&255)+2*(((a>>8)&255)-((b>>8)&255))+(a&255)-(b&255);
+      }
+      int edge=Math.Abs(d)>=52?Math.Sign(d):0;
+      if(edge==sign)continue;
+      if(sign!=0&&x-start>=minimum&&!found.Exists(r=>y-r.Y<7&&start<r.Right&&x>r.X))
+       found.Add(new Rectangle(start,y,Math.Min(w,x)-start,1));
+      start=x;sign=edge;
+     }
+     var tmp=row;row=prev;prev=tmp;
+    }
+   }finally{image.UnlockBits(map);}
+   var result=new List<string>();
+   for(int i=0;i<Math.Min(32,found.Count);i++){
+    Rectangle r=found[i*found.Count/Math.Min(32,found.Count)];
+    result.Add("-"+(1+r.Y*w+r.X)+","+(ox+r.Left+pad)+","+(ox+r.Right-pad)+","+(oy+r.Y));
+   }
+   return result.Count==0?"-":string.Join(";",result);
   }
   internal static List<Rectangle> VisibleParts(Rectangle strip,List<Rectangle> above){
    var parts=new List<Rectangle>{strip};

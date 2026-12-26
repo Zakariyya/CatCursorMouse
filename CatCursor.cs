@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("1.6.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.2.0")]
 
 namespace CatCursorDesktop
 {
@@ -52,6 +52,7 @@ namespace CatCursorDesktop
         static void Main(string[] args)
         {
             if(args.Length>0&&args[0]=="--cursor-guard"){CursorWatch.Run(args);return;}
+            if(Handoff.Begin(args))return;
             bool created;
             _mutex = new System.Threading.Mutex(true, "Local\\CatCursorDesktopSingleton", out created);
             if (!created)
@@ -68,8 +69,6 @@ namespace CatCursorDesktop
             {
                 using (var ctx = new CatAppContext())
                 {
-                    var sw = Stopwatch.StartNew();
-                    double nextFrame = sw.Elapsed.TotalSeconds;
                     MSG msg;
                     while (ctx.Running)
                     {
@@ -81,17 +80,9 @@ namespace CatCursorDesktop
                         }
                         if (!ctx.Running) break;
 
-                        double now = sw.Elapsed.TotalSeconds;
-                        if(ctx.Immediate)ctx.PumpWeb();
-                        if (now >= nextFrame)
+                        double remainMs=ctx.Animate();
+                        if(remainMs>0)
                         {
-                            if(!ctx.Immediate)ctx.PumpWeb();
-                            ctx.StepFrame(now);
-                            nextFrame=ctx.NextFrame(now,nextFrame);
-                        }
-                        else
-                        {
-                            double remainMs = (nextFrame - now) * 1000.0;
                             if (remainMs > 1.25) System.Threading.Thread.Sleep(1);
                             else System.Threading.Thread.SpinWait(50);
                         }
@@ -102,7 +93,9 @@ namespace CatCursorDesktop
             {
                 try { timeEndPeriod(1); } catch { }
                 _mutex.ReleaseMutex();
+                _mutex.Dispose();
             }
+            Handoff.Finish();
         }
     }
 
@@ -165,6 +158,13 @@ namespace CatCursorDesktop
         private IntPtr _screenDc = IntPtr.Zero;
         private IntPtr _memDc = IntPtr.Zero;
         readonly bool interactive;
+        bool draggable;
+        public void Draggable(bool on){
+            if(draggable==on)return;
+            draggable=on;
+            if(!on)Capture=false;
+            UpdateStyles();
+        }
         public bool Interactive { get {return interactive;} }
         public CatOverlayForm(bool interactive=false)
         {
@@ -196,7 +196,7 @@ namespace CatCursorDesktop
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_LAYERED | (interactive?0:WS_EX_TRANSPARENT) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                cp.ExStyle |= WS_EX_LAYERED | (interactive||draggable?0:WS_EX_TRANSPARENT) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
                 return cp;
             }
         }
@@ -339,27 +339,54 @@ namespace CatCursorDesktop
         private readonly CatRig _rig = new CatRig();
         private CatSurface _surface;
         private WebEngine _web;
-        private ToolStripMenuItem _engineStatus;
+        private string _engineStatus="动画引擎：正在启动";
+        private double nextFrame;
+        private bool animating;
+        // The dashboard move loop and the normal message pump share one clock
+        // and deadline. Never send duplicate frames from nested messages.
+        public double Animate(){
+            if(!Running||animating)return 0;
+            animating=true;
+            try{
+                double now=clock.Elapsed.TotalSeconds;
+                if(Immediate)PumpWeb();
+                if(now<nextFrame)return (nextFrame-now)*1000;
+                if(!Immediate)PumpWeb();
+                StepFrame(now);
+                nextFrame=NextFrame(now,nextFrame);
+                return 0;
+            }finally{animating=false;}
+        }
         private Rectangle _desktop;
         private byte _webAlpha=255;
-        public bool Immediate {get{return _follow==Follow.Lock && _catVisible && play!=2;}}
+        public bool Immediate {get{return _follow==Follow.Lock && _catVisible && play<2;}}
         public void PumpWeb(){
             if(clock.ElapsedMilliseconds>=checkPanel){
                 checkPanel=clock.ElapsedMilliseconds+150;
                 if(openPanel.WaitOne(0))OpenPanel();
+                TickUpdates();
             }
-            if(_web==null || !_catVisible || !Running)return;
+            if(!Running||_web==null)return;
+            if(!_catVisible){
+                if(Handoff.Trial){
+                    if(_web.Failed){Running=false;return;}
+                    var p=Cursor.Position;
+                    _web.Present(_surface,_overlay,_desktop,0);
+                    _web.Send(clock.Elapsed.TotalSeconds,0,p,p.X,p.Y,_desktop,_scale,_coat=="orange");
+                }
+                return;
+            }
             _web.Smooth=FrameInterval<.010;
-            if(_web.Present(_surface,_overlay,_desktop,_webAlpha) && _engineStatus.Text!="动画引擎：网页原版")
+            if(_web.Present(_surface,_overlay,_desktop,_webAlpha) && _engineStatus!="动画引擎：网页原版")
                 {
-                    _engineStatus.Text="动画引擎：网页原版";
+                    _engineStatus="动画引擎：网页原版";
                     if(dashboard!=null&&dashboard.Visible)dashboard.RefreshPage();
                 }
         }
         private void Fallback(){
             EndPlay();if(audio!=null)audio.Clear();
             if(_web!=null){_web.Dispose();_web=null;}
-            _engineStatus.Text="动画引擎：本地兼容模式";
+            _engineStatus="动画引擎：本地兼容模式";
             if(dashboard!=null&&dashboard.Visible)dashboard.RefreshPage();
             ResetFollow();
         }
@@ -474,11 +501,6 @@ namespace CatCursorDesktop
         // Pending action from mouse hook
         private volatile string _pendingAction = null;
 
-        private ToolStripMenuItem _miBlack, _miOrange;
-        private ToolStripMenuItem _miSmall, _miMed, _miLarge, _miXL;
-        private ToolStripMenuItem _miLock, _miStroll, _miNatural;
-        private ToolStripMenuItem _miAvoidFade, _miAvoidHide, _miAvoidOff;
-        private ToolStripMenuItem _miHideSysCur, _miHotspotDot, _miToggle, _miStartup;
 
         private const string StartupRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string StartupAppName = "CatCursorDesktop";
@@ -491,7 +513,10 @@ namespace CatCursorDesktop
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(SettingsKey))
                 {
+                    roam=RoamEnabled(k==null?null:k.GetValue("Roam"));
                     if (k == null) return;
+                    chatter=object.Equals(k.GetValue("RoamMeow"),1);
+                    unusedSeconds=Math.Max(1,Math.Min(86400,k.GetValue("RoamUnused") as int? ?? 300));
                     automatic=!object.Equals(k.GetValue("YarnAuto"),0);
                     int seconds=k.GetValue("YarnIdleSeconds") as int? ?? DefaultIdleSeconds;
                     idleSeconds=seconds>0?seconds:DefaultIdleSeconds;
@@ -520,6 +545,9 @@ namespace CatCursorDesktop
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(SettingsKey))
                 {
+                    k.SetValue("Roam",roam?1:0);
+                    k.SetValue("RoamMeow",chatter?1:0);
+                    k.SetValue("RoamUnused",unusedSeconds);
                     k.SetValue("YarnAuto",automatic?1:0);
                     k.SetValue("YarnIdleSeconds",idleSeconds);
                     k.SetValue("SoundOn",soundOn?1:0);
@@ -579,6 +607,10 @@ namespace CatCursorDesktop
             try{_web=new WebEngine(_baseDir);}catch(Exception e){Trace.WriteLine(e);Fallback();}
 
             InitExtras();
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--rollback")>=0){
+                updateText="已恢复旧版，自动跳过 "+Handoff.FailedTag;
+                _tray.ShowBalloonTip(4000,"已恢复旧版",updateText,ToolTipIcon.Warning);
+            }
             _mouseProc = MouseHookCallback;
             _kbdProc = KeyboardHookCallback;
             using (Process p = Process.GetCurrentProcess())
@@ -646,7 +678,6 @@ namespace CatCursorDesktop
                 _osCursorHidden = false;
                 _hideSystemCursor = false;
                 SaveSettings();
-                if (_miHideSysCur != null) _miHideSysCur.Checked = false;
                 _hIBeamDetect = LoadCursor(IntPtr.Zero, IDC_IBEAM);
             }
             catch { }
@@ -684,93 +715,21 @@ namespace CatCursorDesktop
         private NotifyIcon BuildTray()
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add(new ToolStripMenuItem("Cat Cursor 桌面猫咪 v1.6.2") { Enabled = false });
-            _engineStatus=new ToolStripMenuItem("动画引擎：正在启动"){Enabled=false};
-            menu.Items.Add(_engineStatus);
-            menu.Items.Add(new ToolStripSeparator());
-
-            _miBlack = new ToolStripMenuItem("黑猫 (Black)", null, (s, e) => SwitchCoat("black")) { Checked = _coat == "black" };
-            _miOrange = new ToolStripMenuItem("橘条纹猫 (Orange)", null, (s, e) => SwitchCoat("orange")) { Checked = _coat == "orange" };
-            menu.Items.Add(_miBlack);
-            menu.Items.Add(_miOrange);
-            menu.Items.Add(new ToolStripSeparator());
-
-            var sizeMenu = new ToolStripMenuItem("猫咪大小");
-            _miSmall = new ToolStripMenuItem("小 (0.7×)", null, (s, e) => SetScale(0.7)) { Checked = _scale == 0.7 };
-            _miMed = new ToolStripMenuItem("中 (0.9× 推荐)", null, (s, e) => SetScale(0.9)) { Checked = _scale == 0.9 };
-            _miLarge = new ToolStripMenuItem("大 (1.15×)", null, (s, e) => SetScale(1.15)) { Checked = _scale == 1.15 };
-            _miXL = new ToolStripMenuItem("超大 (1.45×)", null, (s, e) => SetScale(1.45)) { Checked = _scale == 1.45 };
-            sizeMenu.DropDownItems.AddRange(new ToolStripItem[] { _miSmall, _miMed, _miLarge, _miXL });
-            menu.Items.Add(sizeMenu);
-
-            var followMenu = new ToolStripMenuItem("跟随模式");
-            _miLock = new ToolStripMenuItem("紧贴光标（零延迟，推荐）", null, (s, e) => SetFollowMode(Follow.Lock)) { Checked = _follow == Follow.Lock };
-            _miStroll = new ToolStripMenuItem("散步追逐（网页慵懒感）", null, (s, e) => SetFollowMode(Follow.Stroll)) { Checked = _follow == Follow.Stroll };
-            _miNatural = new ToolStripMenuItem("自然跟随（网页手感）", null, (s, e) => SetFollowMode(Follow.Natural)) { Checked = _follow == Follow.Natural };
-            followMenu.DropDownItems.AddRange(new ToolStripItem[] { _miLock, _miStroll, _miNatural });
-            menu.Items.Add(followMenu);
-
-            var avoidMenu = new ToolStripMenuItem("打字 / 挡到字时");
-            _miAvoidFade = new ToolStripMenuItem("自动半透明（推荐）", null, (s, e) => SetTextAvoid("fade")) { Checked = _textAvoidMode == "fade" };
-            _miAvoidHide = new ToolStripMenuItem("自动隐藏", null, (s, e) => SetTextAvoid("hide")) { Checked = _textAvoidMode == "hide" };
-            _miAvoidOff = new ToolStripMenuItem("保持不透明", null, (s, e) => SetTextAvoid("off")) { Checked = _textAvoidMode == "off" };
-            avoidMenu.DropDownItems.AddRange(new ToolStripItem[] { _miAvoidFade, _miAvoidHide, _miAvoidOff });
-            menu.Items.Add(avoidMenu);
-
-            _miHotspotDot = new ToolStripMenuItem("调试：显示真实点击位置（黄点）", null, (s, e) => ToggleHotspotDot()) { Checked = _showHotspotDot };
-            menu.Items.Add(_miHotspotDot);
-
-            _miHideSysCur = new ToolStripMenuItem("隐藏原本的系统光标", null, (s, e) => ToggleHideSystemCursor()) { Checked = _hideSystemCursor };
-            menu.Items.Add(_miHideSysCur);
-
-            var actionMenu = new ToolStripMenuItem("互动动作（全部16个）");
-            actionMenu.DropDownItems.Add("喵叫 (Meow)", null, (s, e) => MenuAction("meow"));
-            actionMenu.DropDownItems.Add("滚动 (Roll)", null, (s, e) => MenuAction("roll"));
-            actionMenu.DropDownItems.Add("伸懒腰 (Stretch)", null, (s, e) => MenuAction("stretch"));
-            actionMenu.DropDownItems.Add("加载转圈 (Loading)", null, (s, e) => MenuAction("loading"));
-            actionMenu.DropDownItems.Add("呼噜转圈 (Purr)", null, (s, e) => MenuAction("purr360"));
-            actionMenu.DropDownItems.Add("眩晕倒地 (Spin)", null, (s, e) => MenuAction("spinFall"));
-            actionMenu.DropDownItems.Add("立刻睡觉 (Sleep)", null, (s, e) => MenuAction("sleep"));
-            actionMenu.DropDownItems.Add("睡醒伸展 (Wake)", null, (s, e) => MenuAction("wake"));
-            menu.Items.Add(actionMenu);
-
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("恢复 Windows 默认系统光标", null, (s, e) => RestoreWindowsDefaultScheme());
-
-            _miToggle = new ToolStripMenuItem(_catVisible ? "隐藏猫咪" : "显示猫咪", null, (s, e) => ToggleVisible());
-            menu.Items.Add(_miToggle);
-
-            _miStartup = new ToolStripMenuItem("开机自动启动", null, (s, e) => ToggleStartup()) { Checked = IsStartupEnabled() };
-            menu.Items.Add(_miStartup);
-
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("退出（自动恢复系统光标）", null, (s, e) => ExitApp());
-
-            var quick=new ToolStripMenuItem("快捷设置");
-            ToolStripItem exit=menu.Items[menu.Items.Count-1];
-            menu.Items.Remove(exit);menu.Items.Remove(_miToggle);
-            while(menu.Items.Count>0)quick.DropDownItems.Add(menu.Items[0]);
-            menu.Items.Add("打开主界面",null,(s,e)=>OpenPanel());
-            var playItem=menu.Items.Add("拿出毛线球",null,(s,e)=>NewPlay(play!=0?0:1));
-            menu.Opening+=(s,e)=>{playItem.Text=play!=0?"收起毛线球":"拿出毛线球";playItem.Enabled=play!=0||(_catVisible&&_web!=null&&_web.Started);};
-            menu.Items.Add(_miToggle);menu.Items.Add(quick);menu.Items.Add(new ToolStripSeparator());menu.Items.Add(exit);
+            menu.Items.Add("退出", null, (s,e)=>ExitApp());
             var ni = new NotifyIcon
             {
                 Icon = CreateTrayIcon(),
-                Text = "Cat Cursor 桌面猫咪（右键切换）",
+                Text = "Cat Cursor 桌面猫咪（左键打开，右键退出）",
                 ContextMenuStrip = menu,
                 Visible = true
             };
-            ni.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)single.Start();};
-            ni.MouseDoubleClick+=(s,e)=>{if(e.Button==MouseButtons.Left){single.Stop();MenuAction("meow");}};
+            ni.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)OpenPanel();};
             return ni;
         }
 
         private void SwitchCoat(string coat)
         {
             _coat = coat;
-            _miBlack.Checked = coat == "black";
-            _miOrange.Checked = coat == "orange";
             if (_tray != null) { Icon old=_tray.Icon; _tray.Icon = CreateTrayIcon(); old.Dispose(); }
             if(dashboard!=null&&!dashboard.IsDisposed){
                 Icon old=dashboard.Icon;
@@ -783,15 +742,12 @@ namespace CatCursorDesktop
 
         private void SetScale(double s)
         {
+            if(play==3)EndPlay();
             if(yarn!=null)yarn.HitRadius=17*Math.Max(.85,s)+4;
             CatSurface next = new CatSurface(s);
             _surface.Dispose();
             _surface = next;
             _scale = s;
-            _miSmall.Checked = Math.Abs(s - 0.7) < 0.01;
-            _miMed.Checked = Math.Abs(s - 0.9) < 0.01;
-            _miLarge.Checked = Math.Abs(s - 1.15) < 0.01;
-            _miXL.Checked = Math.Abs(s - 1.45) < 0.01;
             SaveSettings();
         }
 
@@ -818,7 +774,6 @@ namespace CatCursorDesktop
         private void ToggleHotspotDot()
         {
             _showHotspotDot = !_showHotspotDot;
-            _miHotspotDot.Checked = _showHotspotDot;
             PresentDebugPoint(Cursor.Position,(byte)_currentAlpha);
             SaveSettings();
         }
@@ -832,28 +787,22 @@ namespace CatCursorDesktop
 
         private void SetFollowMode(Follow mode)
         {
+            if(roam)ToggleRoam();
             if (_follow != mode) ResetFollow();
             _follow = mode;
             if(_web!=null)_web.Invalidate();
-            _miLock.Checked = mode == Follow.Lock;
-            _miStroll.Checked = mode == Follow.Stroll;
-            _miNatural.Checked = mode == Follow.Natural;
             SaveSettings();
         }
 
         private void SetTextAvoid(string mode)
         {
             _textAvoidMode = mode;
-            _miAvoidFade.Checked = mode == "fade";
-            _miAvoidHide.Checked = mode == "hide";
-            _miAvoidOff.Checked = mode == "off";
             SaveSettings();
         }
 
         private void ToggleHideSystemCursor()
         {
             _hideSystemCursor = !_hideSystemCursor;
-            _miHideSysCur.Checked = _hideSystemCursor;
             if (!_hideSystemCursor) RestoreSystemCursors();
             SaveSettings();
         }
@@ -868,14 +817,12 @@ namespace CatCursorDesktop
                 ResetFollow();
                 _lastMouseX=_catX=p.X; _lastMouseY=_catY=p.Y; _velX=_velY=0;
                 _overlay.Show();
-                _miToggle.Text = "隐藏猫咪";
                 _overlay.ValidFrame=false;
             }
             else
             {
                 _overlay.Hide();
                 PresentDebugPoint(Point.Empty,0);
-                _miToggle.Text = "显示猫咪";
                 RestoreSystemCursors();
             }
             SaveSettings();
@@ -917,12 +864,10 @@ namespace CatCursorDesktop
                     if (IsStartupEnabled())
                     {
                         k.DeleteValue(StartupAppName, false);
-                        _miStartup.Checked = false;
                     }
                     else
                     {
                         k.SetValue(StartupAppName, "\"" + Application.ExecutablePath + "\"");
-                        _miStartup.Checked = true;
                     }
                 }
             }
@@ -958,6 +903,7 @@ namespace CatCursorDesktop
                 }
                 if(msg==0x0200&&_web!=null&&play!=2)
                     _web.Sample(Marshal.ReadInt32(lParam)-_desktop.X,Marshal.ReadInt32(lParam,4)-_desktop.Y,Marshal.ReadInt32(lParam,16));
+                if(play==3)return CallNextHookEx(_mouseHook,nCode,wParam,lParam);
                 if(msg==WM_LBUTTONDOWN) WebAction((Control.ModifierKeys & Keys.Control)!=0?"right":"left");
                 else if(msg==0x0202) WebAction("release");
                 else if(msg==WM_RBUTTONDOWN) WebAction("right");
@@ -1110,7 +1056,7 @@ namespace CatCursorDesktop
             }
 
             if(_web!=null){
-                _web.Send(play==2?AutoClock(now):now,play==2?2:(int)_follow,cur,_catX,_catY,_desktop,_scale,_coat=="orange",play,playArea,play==2?playSpots+"|"+ledges.Data:playSpots);
+                _web.Send(play==2?AutoClock(now):now,play>=2?play:(int)_follow,cur,_catX,_catY,_desktop,_scale,_coat=="orange",play,playArea,play==3?unusedSeconds+","+(chatter?1:0)+"|"+ledges.Data:play==2?playSpots+"|"+ledges.Data:playSpots);
             }
             if(nativeWeb){
                 _pendingAction=null;_scrollTriggered=false;_wheelDistance=0;
@@ -1165,7 +1111,7 @@ namespace CatCursorDesktop
             _currentAlpha += (targetAlpha - _currentAlpha) * Math.Min(1.0, fadeRate * dt);
             byte renderAlpha = (byte)Math.Max(0, Math.Min(255, Math.Round(_currentAlpha)));
 
-            _webAlpha=play==2?(byte)255:renderAlpha;
+            _webAlpha=play>=2?(byte)255:renderAlpha;
             if(!nativeWeb){
             _stateTime += dt;
 
@@ -1186,6 +1132,7 @@ namespace CatCursorDesktop
             {
                 _lastTopMostTick = 0;
                 _overlay.EnsureTopMost();
+                if(play==3&&yarn!=null)yarn.EnsureTopMost();
                 if(_debugOverlay!=null)_debugOverlay.EnsureTopMost();
             }
         }
@@ -1200,8 +1147,9 @@ namespace CatCursorDesktop
             if(watch!=null){watch.Dispose();watch=null;}
             if (_mouseHook != IntPtr.Zero) { UnhookWindowsHookEx(_mouseHook); _mouseHook = IntPtr.Zero; }
             if (_kbdHook != IntPtr.Zero) { UnhookWindowsHookEx(_kbdHook); _kbdHook = IntPtr.Zero; }
+            if(request!=null)request.Cancel();
             EndExtras();
-            if (_tray != null) { _tray.Visible = false; Icon icon=_tray.Icon; _tray.Dispose(); icon.Dispose(); }
+            if (_tray != null) { _tray.Visible = false; Icon icon=_tray.Icon;var menu=_tray.ContextMenuStrip; _tray.Dispose();menu.Dispose();icon.Dispose(); }
             if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); }
             if (_debugOverlay != null) _debugOverlay.Dispose();
             if (_debugSurface != null) _debugSurface.Dispose();

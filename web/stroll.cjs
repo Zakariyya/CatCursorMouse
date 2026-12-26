@@ -53,6 +53,25 @@ function leapPose(p,t,flight,span){
  return air;
 }
 
+// Integrate a smoothstep velocity ramp. Short chases use a lower peak
+// speed so there is always room for the cat to slow down before contact.
+function planPursuit(a){
+ const cruise=a.dist/a.speed;
+ const scale=Math.min(1,Math.sqrt(cruise/.7));
+ const ramps=Math.max(.42,1.4*scale);
+ a.rise=ramps*.54;
+ a.fall=ramps-a.rise;
+ a.duration=Math.max(ramps,cruise+ramps/2);
+ a.peak=a.dist/(a.duration-ramps/2);
+}
+function pursuitProgress(a,t){
+ const integral=u=>u*u*u*(1-u*.5);
+ const left=a.duration-t;
+ if(t<a.rise)return a.peak*a.rise*integral(t/a.rise)/a.dist;
+ if(left<a.fall)return 1-a.peak*a.fall*integral(left/a.fall)/a.dist;
+ return a.peak*(t-a.rise/2)/a.dist;
+}
+
 class Stroll {
  constructor(play,prev,api){
   this.play=play;this.api=api;this.s=play.start.scale;
@@ -68,7 +87,7 @@ class Stroll {
   const ball=this.play.ball.center();
   if(this.clock>=this.nextBall){
    const dir=ball.x>this.x?1:-1;
-   this.walk(ball.x-dir*25*s,ball.y+6*s);
+   this.queue.push({kind:'walk',x:ball.x-dir*25*s,y:ball.y+6*s,jog:true,pursuit:true,speed:165*s});
    this.queue.push({kind:'tap',duration:.52,dir});this.wait(pick(12,21));
    this.nextBall=this.clock+pick(65,105);return;
   }
@@ -94,7 +113,8 @@ class Stroll {
   let pair=null,single=null,lowest=Infinity,best=Infinity;
   for(const a of edges){
    const [,l,r,y]=a,near=clamp(this.x,l,r);
-   const cost=Math.hypot(near-this.x,y-this.y);
+   if(this.randomEdge&&a!==this.randomEdge)continue;
+   const cost=this.randomEdge?0:Math.hypot(near-this.x,y-this.y);
    if(cost<lowest){lowest=cost;single=a}
    for(const b of edges){
     if(a[0]===b[0])continue;
@@ -109,7 +129,7 @@ class Stroll {
     to+=dir*Math.min(extra*.54,Math.max(0,b[2]-b[1]-85*s));
     if((to-from)*dir<65*s||Math.min(y,b[3])-top<135*s)continue;
     const approach=clamp(from-dir*155*s,l,r);
-    const score=Math.hypot(approach-this.x,y-this.y)+.12*Math.abs((to-from)*dir-(112+94*s));
+    const score=this.randomEdge?Math.random():Math.hypot(approach-this.x,y-this.y)+.12*Math.abs((to-from)*dir-(112+94*s));
     if(score<best){best=score;pair={a,b,dir,from,to,approach}}
    }
   }
@@ -141,6 +161,7 @@ class Stroll {
   if(a.kind==='walk'){
    a.dist=distance(this,a);a.duration=Math.max(.35,a.dist/((a.jog?138:65)*this.s));
    a.target=Math.atan2(a.x-this.x,(a.y-this.y)/.375);
+   if(a.pursuit&&a.dist>0)planPursuit(a);
   }else if(a.kind==='jump'){
    // Constant gravity. Solve ascent and descent separately for unequal heights.
    const dx=Math.abs(a.x-this.x);
@@ -157,7 +178,7 @@ class Stroll {
   }
  }
  advance(f,dt){
-  this.clock+=dt;this.play.ball.step(dt,false);
+  this.clock+=dt;if(!this.exiting&&!this.toyMotion)this.play.ball.step(dt,false);
   const edges=f.edges||[],{CatPose,CatClips}=this.api;
   if(!this.active)this.start(edges);
   let a=this.active;
@@ -173,10 +194,10 @@ class Stroll {
    // Trapezoidal velocity, with the walk cycle driven by distance travelled.
    const q=Math.min(.22,.32/a.duration);
    const progress=v=>v<q?v*v/(2*q*(1-q)):v>1-q?1-(1-v)**2/(2*q*(1-q)):(v-q/2)/(1-q);
-   const k=progress(u),x=mix(a.ox,a.x,k),y=mix(a.oy,a.y,k);
+   const k=a.rise?pursuitProgress(a,t):progress(u),x=mix(a.ox,a.x,k),y=mix(a.oy,a.y,k);
    this.step+=Math.hypot(x-this.x,(y-this.y)*1.25)/((a.jog?74:40)*this.s);
    this.x=x;this.y=y;this.yaw=facing(a.yaw,a.target,t/.4);
-   const weight=ease(Math.min(u,1-u)/q);
+   const weight=a.rise?ease(Math.min(t/a.rise,(a.duration-t)/a.fall)):ease(Math.min(u,1-u)/q);
    state=a.jog?'run':'walk';
    pose=CatPose.lerp(pose,clip(state,this.step%1),weight);
   }else if(a.kind==='gesture'){

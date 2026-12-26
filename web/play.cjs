@@ -12,7 +12,7 @@ class Play {
   const b=this.ball.b;
   this.start=f;
   const chance=Math.random();
-  const tries=this.auto?(chance<.4?1:chance<.78?2:3):1;
+  const tries=this.auto?(1+Math.floor(5*chance**2.2)):1;
   if(this.auto&&f.spots?.length){
    this.planIcons(f,tries);
    this.place(0);
@@ -40,7 +40,7 @@ class Play {
    const duration=Math.max(i===0?1.1:.6,distance/(i===0?245:215));
    const stop={ex,ey,x,y,from:previous,begin:time,arrive:time+duration,duration};
    this.stops.push(stop);
-   time=stop.arrive+.84;previous={x,y};
+   time=stop.arrive+.44+Math.random()*.91;previous={x,y};
   }
   this.home=this.stops.at(-1);
   this.travel=this.home.arrive;
@@ -64,7 +64,7 @@ class Play {
    const x=box[0]+box[2]/2,y=box[1]+box[3]/2;
    const duration=Math.max(this.stops.length ? .65 : 1.05,Math.hypot(previous.x-x,previous.y-y)/245);
    const stop={x,y,ex:x,ey:y,from:previous,begin:time,arrive:time+duration,duration};
-   this.stops.push(stop);time=stop.arrive+.84;previous={x,y};
+   this.stops.push(stop);time=stop.arrive+.44+Math.random()*.91;previous={x,y};
   }
   this.home=this.stops.at(-1);this.travel=this.home.arrive;
   this.nx=this.home.x<l+w/2?1:-1;this.ny=0;
@@ -72,7 +72,7 @@ class Play {
   this.bend=this.home.y<t+h/2?65:-65;
   this.mask={box:home,progress:0};
   this.icon=true;
-  this.home.x+=this.nx*110*f.scale;
+  this.home.x+=this.nx*62*f.scale;
   this.home.y+=this.bend*.6;
   this.travel+=.65;
  }
@@ -138,7 +138,7 @@ class Play {
   const ball=this.ball.center();
   const bx=u<1.6?ball.x:this.release.x;
   const by=u<1.6?ball.y:this.release.y;
-  x+=(bx+this.nx*this.ball.b.r*.55-(a.x+b.x)*scale/2-x)*weight;
+  x+=(bx+this.nx*this.ball.b.r*.30-(a.x+b.x)*scale/2-x)*weight;
   y+=(by-(a.y+b.y)*scale/2-y)*weight;
   return {pose,x,y};
  }
@@ -190,7 +190,7 @@ class Play {
     x+=(stop.ex-stop.x)*turn;y+=(stop.ey-stop.y)*turn;
    }else if(this.age>=stop.arrive&&!stop.tried){
     stop.tried=true;
-    c.press(this.index%2?'right':'left',x,y,f.time);
+    if(Math.random()<.78)c.press(Math.random()<.5?'right':'left',x,y,f.time);
    }
   }else if(u<1.6){
    if(!this.held)this.held=hold();

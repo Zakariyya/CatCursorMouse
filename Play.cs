@@ -104,7 +104,20 @@ namespace CatCursorDesktop {
   int idleSeconds=DefaultIdleSeconds;
   long IdleDelay {get{return idleSeconds*1000L;}}
   int play,volume=25;
-  bool playSound;
+  bool playSound,roam=true,chatter,dragging;
+  internal static bool RoamEnabled(object saved){return !object.Equals(saved,0);}
+  int unusedSeconds=300;
+  void ToggleRoam(){
+   EndPlay();roam=!roam;
+   if(roam&&_osCursorHidden)RestoreSystemCursors();
+   SaveSettings();
+   if(dashboard!=null&&dashboard.Visible&&!dashboard.ContainsFocus)dashboard.RefreshPage();
+  }
+  void ReleaseCat(){
+   if(!dragging)return;
+   dragging=false;_overlay.Capture=false;
+   WebAction("toss");
+  }
   readonly WindowLedges ledges=new WindowLedges();
   bool resumeInput,automatic=true,soundOn=true,cancelPlay,guarded=true;
   Rectangle playArea;
@@ -114,13 +127,16 @@ namespace CatCursorDesktop {
   CatSurface toy;
   CatSound audio;
   Dashboard dashboard;
-  readonly System.Windows.Forms.Timer single=new System.Windows.Forms.Timer();
   void InitExtras(){
+   _overlay.MouseDown+=(s,e)=>{
+    if(play!=3||e.Button!=MouseButtons.Left)return;
+    dragging=true;_overlay.Capture=true;WebAction("grab");
+   };
+   _overlay.MouseUp+=(s,e)=>{if(e.Button==MouseButtons.Left)ReleaseCat();};
+   _overlay.MouseCaptureChanged+=(s,e)=>{if(!_overlay.Capture)ReleaseCat();};
    audio=new CatSound(_baseDir);
    SetVolume();
    if(_web!=null)_web.Sound=(state,fx)=>audio.Update(state,fx,_coat=="orange",clock.ElapsedMilliseconds);
-   single.Interval=SystemInformation.DoubleClickTime;
-   single.Tick+=(s,e)=>{single.Stop();OpenPanel();};
    if(Array.IndexOf(Environment.GetCommandLineArgs(),"--settings")>=0)OpenPanel();
   }
   void SetVolume(){
@@ -139,28 +155,41 @@ namespace CatCursorDesktop {
     _tray.ShowBalloonTip(2000,"毛线球","需要网页动画引擎就绪后才能玩球。",ToolTipIcon.Info);return;
    }
    if(dashboard!=null && !fromIdle)dashboard.Hide();
-   playArea=Screen.FromPoint(Cursor.Position).WorkingArea;
+   var monitor=Screen.FromPoint(Cursor.Position);
+   playArea=mode==3?monitor.Bounds:monitor.WorkingArea;
    if(mode==2&&!scanned){
     search=new ShellSpots(playArea,fromIdle);
     cancelPlay=false;return;
    }
    autoLast=0;play=mode;cancelPlay=false;
    SetVolume();
-   if(mode==2)ledges.Start(playArea,_desktop,_scale);
+   if(mode>=2)ledges.Start(playArea,_desktop,_scale,mode==3);
+   _overlay.Draggable(mode==3);
    if(toy==null)toy=new CatSurface(1,128);
-   yarn=new CatOverlayForm(mode==1){HitRadius=17*Math.Max(.85,_scale)+4};
+   yarn=new CatOverlayForm(mode==1||mode==3){HitRadius=17*Math.Max(.85,_scale)+4};
    if(mode==2){
     media.Blocked(clock.ElapsedMilliseconds);guarded=false;
     guardAt=clock.ElapsedMilliseconds+(fromIdle?150:800);
    }
-   yarn.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left){yarn.Capture=true;WebAction("yarn");}};
-   yarn.MouseUp+=(s,e)=>{yarn.Capture=false;WebAction("release");};
+   var window=yarn;
+   bool holding=false;
+   Action release=()=>{
+    if(!holding)return;
+    holding=false;window.Capture=false;
+    if(window==yarn&&play==mode)WebAction("release");
+   };
+   window.MouseDown+=(s,e)=>{
+    if(e.Button!=MouseButtons.Left)return;
+    holding=true;window.Capture=true;WebAction("yarn");
+   };
+   window.MouseUp+=(s,e)=>{if(e.Button==MouseButtons.Left)release();};
+   window.MouseCaptureChanged+=(s,e)=>{if(!window.Capture)release();};
    _web.BallWindow=yarn;_web.BallSurface=toy;_web.Invalidate();
   }
   void EndPlay(){
    activity=clock.ElapsedMilliseconds;cancelPlay=false;search=null;playSpots="-";
    if(play==0)return;
-   play=0;ledges.Stop();SetVolume();
+   dragging=false;_overlay.Draggable(false);play=0;ledges.Stop();SetVolume();
    if(_web!=null){_web.BallWindow=null;if(!resumeInput)_web.Invalidate();}
    resumeInput=false;
    if(yarn!=null){yarn.Dispose();yarn=null;}
@@ -175,6 +204,14 @@ namespace CatCursorDesktop {
    if(moved)activity=now;
    if((play==2||search!=null)&&(moved||cancelPlay)){EndPlay();return;}
    if(_web==null||!_web.Started)return;
+   if(roam){
+    if(play==3&&now>=guardAt){
+     guardAt=now+750;
+     if(!Array.Exists(Screen.AllScreens,s=>s.Bounds==playArea))EndPlay();
+    }
+    if(play!=3)NewPlay(3,true);
+    return;
+   }
    if(search!=null){
     if(!search.Ready)return;
     var request=search;search=null;
@@ -194,7 +231,7 @@ namespace CatCursorDesktop {
    }
   }
   void EndExtras(){
-   single.Dispose();openPanel.Dispose();
+   openPanel.Dispose();
    if(dashboard!=null)dashboard.Dispose();
    EndPlay();if(toy!=null)toy.Dispose();
    if(audio!=null)audio.Dispose();

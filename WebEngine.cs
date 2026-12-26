@@ -160,7 +160,7 @@ namespace CatCursorDesktop
                 bx=frame.bx;by=frame.by;ball=frame.hasBall && BallWindow!=null;
                 if(ball)Marshal.Copy(frame.ball,0,BallSurface.Pixels,frame.ball.Length);
                 Marshal.Copy(frame.data,0,target.Pixels,frame.data.Length);x=frame.x;y=frame.y;
-                if(activeMode==0 || (frame.fx&16)!=0 && activeMode==2 && (!ball||BallWindow.Interactive)){
+                if(activeMode==3 && state=="bite" || activeMode==0 || (frame.fx&16)!=0 && activeMode==2 && (!ball||BallWindow.Interactive)){
                     Point live=System.Windows.Forms.Cursor.Position, prior=cursors[frameId%128];
                     x+=live.X-prior.X; y+=live.Y-prior.Y;
                 }
@@ -169,6 +169,7 @@ namespace CatCursorDesktop
                 if(!BallWindow.Visible)BallWindow.Show();
                 BallWindow.Present(BallSurface,bounds.X+bx,bounds.Y+by,255);
             }
+            if(activeMode==3&&!ball&&BallWindow!=null&&BallWindow.Visible)BallWindow.Hide();
             if(Sound!=null)Sound(state,sounds);
             overlay.Present(target,bounds.X+x,bounds.Y+y,alpha);
             Started=true;Count++;

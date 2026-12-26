@@ -111,6 +111,7 @@ namespace CatCursorDesktop {
    return false;
   }
   void CheckCursor(Point point){
+   if(roam){if(_osCursorHidden)RestoreSystemCursors();return;}
    if(!_hideSystemCursor||watch==null)return;
    long now=clock.ElapsedMilliseconds;
    if(now<checkCursorAt)return;

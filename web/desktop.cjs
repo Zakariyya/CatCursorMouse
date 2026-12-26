@@ -8,6 +8,7 @@ const intrinsics='Math,Array,Object,Float32Array,Float64Array,Int32Array,Uint8Ar
 vm.runInNewContext('(('+intrinsics+')=>{'+code+'})('+intrinsics+')',api,{codeGeneration:{strings:false,wasm:false}});
 const {CatController,CatRig,CatClips}=api;
 
+const Roam=require('./roam.cjs');
 const Play=require('./play.cjs');
 const Stroll=require('./stroll.cjs');
 // Solve the screen-space contact on a copy of the active leg(s). Leave the
@@ -53,7 +54,8 @@ class Desktop {
     this.offset=null;this.mode=f.mode;this.last=0;this.pos=null;this.hitAt=-1e6;this.down=null;this.drag=false;
     this.c=CatController.create({x:f.x,y:f.y,scale:f.scale,reducedMotion:false});
     this.c.setBounds(f.width,f.height);
-    this.play=f.play?new Play(f):null;
+    this.roam=f.play===3?new Roam(f,api):null;
+    this.play=f.play&&!this.roam?new Play(f):null;
     this.fx=0;
     this.c.on('hit',e=>{this.hitAt=this.tick;this.hit=e.side;this.fx|=e.side==='both'?2:1;if(this.play)this.play.hit(e)});
     this.c.on('meow',e=>{this.fx|=e.loud>.5?4:8});
@@ -71,6 +73,12 @@ class Desktop {
     c.setBounds(f.width,f.height);
     c.setScale(f.scale);
     CatRig.coat=f.orange?'orange':'black';
+    if(this.roam){
+      const result=this.roam.advance(f,dt);
+      if(result.hit)this.fx|=1;
+      if(result.voice)this.fx|=4;
+      return result;
+    }
     if(this.play?.auto&&this.play.age>=this.play.quietAt){
       if(!this.play.stroll)this.play.stroll=new Stroll(this.play,this.play.prev,{CatPose:api.CatPose,CatClips});
       const result=this.play.stroll.advance(f,dt);
@@ -164,7 +172,12 @@ function renderer(){
     g.clearRect(0,0,size,size);
     CatRig.coat=f.orange?'orange':'black';
     const ax=size/2+(f.x-Math.round(f.x)),ay=Math.floor(size*.68)+(f.y-Math.round(f.y));
+    if(f.crop){
+      const [l,t,w,h]=f.area;
+      g.save();g.beginPath();g.rect(l-f.x+ax,t-f.y+ay,w,h);g.clip();
+    }
     drawCat(g,f.pose,{x:ax,y:ay,scale:f.scale,coat:CatRig.coat});
+    if(f.crop)g.restore();
     return pixels(canvas);
   };
 }
@@ -248,7 +261,8 @@ if(!isMainThread){
     const v=line.split(' '),f={id:+v[0],time:+v[1],mode:+v[2],x:+v[3],y:+v[4],cx:+v[5],cy:+v[6],width:+v[7],height:+v[8],scale:+v[9],orange:+v[10],wheelX:+v[11],wheelY:+v[12],reset:+v[13],play:+v[14],area:v.slice(15,19).map(Number),spots:[],edges:[],samples:[],actions:v.slice(22)};
     const [icons,ledges]=v[20].split('|');
     const parseRows=s=>s&&s!=='-'?s.split(';').map(row=>row.split(',').map(Number)):[];
-    if(f.reset)f.spots=parseRows(icons);
+    if(f.play===3){const [seconds,voice]=icons.split(',');f.unused=+seconds;f.chatter=+voice===1;}
+    else if(f.reset)f.spots=parseRows(icons);
     f.edges=parseRows(ledges);
     if(v[21]&&v[21]!=='-')for(const point of v[21].split(';')){
       const [x,y,stamp]=point.split(',').map(Number);
