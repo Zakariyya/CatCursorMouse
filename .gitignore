@@ -1,0 +1,12 @@
+versions/
+*.exe
+*.zip
+node_modules/
+*.log
+*.pdb
+*.user
+.vs/
+.env*
+Thumbs.db
+Desktop.ini
+

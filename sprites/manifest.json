@@ -1,0 +1,105 @@
+{
+  "cell": 160,
+  "anchorX": 80,
+  "anchorY": 122,
+  "coats": [
+    "black",
+    "orange"
+  ],
+  "clips": [
+    {
+      "key": "idle",
+      "frames": 16,
+      "fps": 8,
+      "loop": true,
+      "dirs": 1,
+      "yaw": -0.45
+    },
+    {
+      "key": "walk",
+      "frames": 12,
+      "fps": 16,
+      "loop": true,
+      "dirs": 8
+    },
+    {
+      "key": "run",
+      "frames": 10,
+      "fps": 22,
+      "loop": true,
+      "dirs": 8
+    },
+    {
+      "key": "sit",
+      "frames": 12,
+      "fps": 6,
+      "loop": true,
+      "dirs": 1,
+      "yaw": -0.35
+    },
+    {
+      "key": "lieDown",
+      "frames": 12,
+      "fps": 10,
+      "loop": false,
+      "dirs": 1,
+      "yaw": -0.4
+    },
+    {
+      "key": "sleep",
+      "frames": 16,
+      "fps": 6,
+      "loop": true,
+      "dirs": 1,
+      "yaw": -0.45
+    },
+    {
+      "key": "pawLeft",
+      "frames": 10,
+      "fps": 24,
+      "loop": false,
+      "dirs": 1,
+      "yaw": -0.4
+    },
+    {
+      "key": "pawRight",
+      "frames": 10,
+      "fps": 24,
+      "loop": false,
+      "dirs": 1,
+      "yaw": 0.4
+    },
+    {
+      "key": "pawBoth",
+      "frames": 10,
+      "fps": 20,
+      "loop": false,
+      "dirs": 1,
+      "yaw": 0
+    },
+    {
+      "key": "spinFall",
+      "frames": 18,
+      "fps": 16,
+      "loop": false,
+      "dirs": 1,
+      "yaw": -0.2
+    },
+    {
+      "key": "meow",
+      "frames": 14,
+      "fps": 14,
+      "loop": false,
+      "dirs": 1,
+      "yaw": -0.35
+    },
+    {
+      "key": "purr360",
+      "frames": 16,
+      "fps": 12,
+      "loop": false,
+      "dirs": 1,
+      "yaw": -0.35
+    }
+  ]
+}

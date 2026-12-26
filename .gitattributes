@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.bin binary
+*.cur binary
+*.pcm binary
+*.ico binary
+*.png binary
+web/core-v1.4.0.js -text
+web/yarn-core.cjs -text
