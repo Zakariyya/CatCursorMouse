@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>动作拆解 · v1.0.0</title>
+<style>body{margin:5vh auto;padding:0 4vw;max-width:970px;background:#f6f4ee;color:#223937;font:16px/1.7 "Microsoft YaHei",sans-serif}small{color:#987144;letter-spacing:2px}h1{font-size:clamp(23px,4vw,36px);margin:8px 0}button,select{font:inherit;border:1px solid #d5dad4;border-radius:10px;padding:7px 14px;background:white;color:inherit;cursor:pointer}button:first-child{background:#206b5c;color:white}canvas{width:100%;background:white;border-radius:18px;margin-top:18px}input{width:100%;accent-color:#206b5c}section{display:flex;gap:8px;align-items:center;flex-wrap:wrap}output{margin-left:auto;font-variant-numeric:tabular-nums}p{max-width:850px}b{color:#206b5c}</style>
+<small>MOTION STUDY　/　01　 ·　 v1.0.0</small><h1>同一套动作，为什么右边更顺？</h1>
+<select id="mode"><option>01　连续采样</option><option>02　身体的时间差</option><option>03　从走到跑</option></select>
+<canvas id="cv" width="1000" height="355"></canvas>
+<section><button id="pause">暂停</button><button id="back">− 1 帧</button><button id="next">+ 1 帧</button><select id="rate"><option>1</option><option selected>0.5</option><option>0.25</option><option>0.1</option></select> 倍速 <output id="stamp"></output></section>
+<input id="seek" type="range" min="0" max="2000" value="0" aria-label="时间">
+<p id="note"></p><small>取自本地 Cat Cursor 动作核心 · @bitan_builds　|　教学对照 · 仅供个人学习</small>
+<script src="../web/core-v1.4.0.js"></script><script>
+const el=id=>document.getElementById(id),ctx=el('cv').getContext('2d'),clips=CatClips.clips;
+const walk=t=>clips.walk.pose(t%1,0),run=t=>clips.run.pose(t%1,0);
+const legs=['legFL','legFR','legBL','legBR'],cut=.72*1.72,src=walk(.72);
+function error(p){return legs.reduce((v,k)=>v+(p[k].z-src[k].z)**2+2*(p[k].y-src[k].y)**2,0)}
+let best=0;for(let i=1;i<24;i++)if(error(run(i/24))<error(run(best)))best=i/24;
+let t=0,last=0,playing=true;
+function frame(){
+ const m=el('mode').selectedIndex,dt=t-cut;
+ ctx.clearRect(0,0,1000,355);ctx.fillStyle='#e2e8e5';ctx.fillRect(500,20,1,310);
+ for(let i=0;i<2;i++){
+ let p=run(i?t/.44:Math.floor(t/.44*12)/12);
+ if(m===1){p=walk(t/.72);if(!i){let fixed=walk(0);for(let k of ['tail','earL','earR','head','pelvis','chest'])p[k]=fixed[k]}}
+ if(m===2){p=dt<0?walk(t/.72):run(dt/.44+(i?best:0));if(i&&dt>=0&&dt<.11){let u=dt/.11;p=CatPose.lerp(walk(t/.72),p,u*u*(3-2*u))}}
+ p.root.yaw=Math.PI/2;
+ let x=250+500*i;ctx.fillStyle='#294c47';ctx.textAlign='center';ctx.font='bold 20px Microsoft YaHei';ctx.fillText([['每周期只取 12 个姿势','按当前时间计算姿势'],['固定躯干和尾巴','保留所有次级动作'],['直接从跑步起点切入','匹配脚位后过渡']][m][i],x,47);
+ CatRig.draw(ctx,p,{x,y:278,scale:2.55,coat:'orange'});
+ ctx.font='16px Microsoft YaHei';ctx.fillStyle='#997349';ctx.fillText(m===2?(dt<0?'走路中':i&&dt<.11?'过渡中':'跑步中'):m===1?'观察耳朵、脊背和尾尖':'观察前爪经过最低点时的间距',x,329)
+ }
+ el('stamp').value=t.toFixed(3)+' s / 2 s';el('seek').value=Math.round(t*1000);
+}
+function stop(){playing=false;el('pause').textContent='播放'}
+el('pause').onclick=()=>{if(playing)stop();else{playing=true;el('pause').textContent='暂停'}};
+function shift(d){stop();t=Math.min(2,Math.max(0,t+d/60));frame()}
+el('next').onclick=()=>shift(1);el('back').onclick=()=>shift(-1);
+el('seek').oninput=e=>{stop();t=e.target.value/1000;frame()};
+(el('mode').onchange=()=>{t=0;el('note').innerHTML=[
+'<b>试一试</b>　暂停后逐帧前进（每次 1/60 秒）。左边有时完全没动，下一帧却跨了一大步。右边直接采样原作的连续姿势函数。两边的绘制频率相同，左边是人为做的对照。',
+'<b>试一试</b>　遮住腿，只看背部。原作让胸部、骨盆、头和尾巴在不同时间到达峰值。自己练习时，先只加一个尾尖延迟，再调幅度。',
+'<b>试一试</b>　拖到 1.20 秒，逐帧看四只脚。右边从 24 个候选中选中相位 '+Math.round(best*24)+'/24，再用 110 毫秒平滑混合。这里简化为局部脚位和两段姿势混合，原控制器还会考虑世界坐标、上一帧速度和尾巴延迟。循环末尾会重播。'][el('mode').selectedIndex];frame()})();
+function loop(now){if(playing&&last){t=(t+Math.min(.08,(now-last)/1000)*Number(el('rate').value))%2;frame()}last=now;requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script></html>

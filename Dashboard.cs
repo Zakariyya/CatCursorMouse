@@ -23,6 +23,153 @@ namespace CatCursorDesktop {
    readonly Image[] art=new Image[2];
    readonly float zoom;
    int page;
+   // Each entry owns its label, optional preview and trigger details.
+   sealed class Act {
+    public readonly string Name,Key;
+    public readonly string[] Lines;
+    public Act(string name,string key,params string[] lines){Name=name;Key=key;Lines=lines;}
+   }
+   static readonly string[] sections={"日常表演","光标互动","毛球游戏","桌面探索","消息互动"};
+   static readonly Act[][] acts={
+    new[]{
+     new Act("喵叫","meow","跟随时按音量键，或直接点此表演。","自由活动可开启偶尔喵叫。播放媒体时静音。"),
+     new Act("滚动","roll","跟随模式下滚动鼠标滚轮。","持续滚动会延长翻滚，停下后收尾。"),
+     new Act("伸懒腰","stretch","自由活动时偶尔自己伸展。","跟随时按住左键拖动也会伸展。"),
+     new Act("加载转圈","loading","点击这个动作主动表演。","适合观察猫咪原地转圈的姿势。"),
+     new Act("呼噜转圈","purr360","跟随时轻轻来回晃动鼠标。","自由活动时也可能自己转圈。"),
+     new Act("眩晕倒地","spinFall","跟随时用力来回晃动鼠标。","自由活动时咬住指针后停下也会触发。"),
+     new Act("睡觉","sleep","空闲时可能趴下睡觉。","自由活动时通常睡 45～120 秒，互动可打断。"),
+     new Act("睡醒伸展","wake","自由活动自然醒来时伸展约 2.8 秒。","也可以单独点选，观察醒来时的动作。"),
+     new Act("左爪轻拍","pawLeft","跟随时按鼠标左键。","自由活动时也会偶尔主动抬左爪。"),
+     new Act("右爪轻拍","pawRight","跟随时按鼠标右键。","自由活动时也会偶尔主动抬右爪。"),
+     new Act("双爪扑拍","pawBoth","跟随时按鼠标中键。","拍毛球、探索窗沿或收到提醒时也会用双爪。"),
+     new Act("抓影子","shadow","自由活动时随机出现，性格活泼更常见。","先抬起前身低头看，再用双爪扑向地面。")
+    },
+    new[]{
+     new Act("目光跟随","","自由活动时慢慢把鼠标靠近休息或走路的猫。","视线先动，头和耳朵随后转向。附近的球也会吸引它。"),
+     new Act("追咬光标","","自由活动时在同一区域快速往返晃动。","约半秒内反复折返，别按键、拖动或滚动。","猫会跑过来咬住指针，停下后松嘴。"),
+     new Act("主动追猎","","自由活动时偶尔把指针当成玩具。","没有处于躲避期时，靠近后会伸爪拍一下。"),
+     new Act("拖起小猫","","自由活动时用左键按住猫咪拖动。","拖动越远，身体翻滚越明显。"),
+     new Act("甩出翻滚","","拖动小猫后快速松开左键。","按最近一段轨迹计算速度，越快滚得越远。"),
+     new Act("碰壁反弹","","朝屏幕边缘甩出小猫。","撞到边缘后弹回，逐渐慢下来再起身。"),
+     new Act("小跑避让","","自由活动时 45 秒内有效甩猫 5～10 次。","接下来约 22～42 秒，慢慢靠近会让它跑开。"),
+     new Act("受惊飞奔","","躲避期间快速向小猫移动鼠标。","甩得越频繁，跑得越快，也越容易突然飞奔。"),
+     new Act("回头张望","","逃开后边走边回头看光标。","确认安全后转回前方，放慢脚步再转向。"),
+     new Act("边跑边叫","","开启偶尔喵叫，反复甩猫后用光标追近。","每次触发躲避有 18% 机会跑着叫一声。","两次随机叫声至少间隔 8 秒，媒体播放时静音。"),
+     new Act("停步喵叫","","开启偶尔喵叫，光标靠近触发躲避。","有 12% 机会在回头、减速、停稳后叫一声。","同一次逃跑不会叫两次，继续追赶会打断。"),
+     new Act("再次逃跑","","刚跑开时继续追近，可能再冲刺一段。","即使没有继续追，受惊的小猫也可能再跑。")
+    },
+    new[]{
+     new Act("翻找毛球","","自由活动时没有毛球，偶尔会去屏幕边寻找。","有时会先找错几个地方，停下或伸爪试探。"),
+     new Act("双爪拖回","","找到球后，前爪先伸出屏幕。","小猫倒退，把毛球夹在两只前爪之间带回来。"),
+     new Act("追球轻拍","","场上有毛球时，小猫会跑近再伸爪。","拍中后可能继续追球，接触时恢复完全可见。"),
+     new Act("拖球投掷","","自由活动时按住毛球拖动，松手时轻甩。","用力朝边缘甩可以丢出屏幕，不计入甩猫次数。"),
+     new Act("一爪拍出屏","","每次小猫决定拍球时，有 12% 机会尝试。","爪子碰到球后，向较近的左右边缘打出去。"),
+     new Act("出屏捡回","","你把毛球丢出屏幕时，约 58% 的机会触发。","它跑到球离开的那一侧，伸爪捡回。"),
+     new Act("丢球后洗脸","","球出屏且没有去捡时，可能会触发。","先望向球离开的方向，再看你一眼，低头理爪。"),
+     new Act("毛球渐隐","","猫咪或你最后一次碰球后开始倒计时。","剩余一半时间时可见度为 50%，到期消失。","可在自由活动页调整秒数，触球后重新计时。"),
+     new Act("图标找球","","关闭自由活动，在玩耍与音效中开启自动玩耍。","空闲且找到合适的桌面图标时，可能从图标后拖出毛球。")
+    },
+    new[]{
+     new Act("悠闲散步","","自由活动或自动玩耍时自行选择路线。","沿屏幕内的空地散步，偶尔换方向。"),
+     new Act("短途快跑","","自由活动时随机选中远处目标。","也可能在散步途中小跑，收步后休息。"),
+     new Act("坐下休息","","跟随时停止移动，或自动散步后休息。","停留一会儿后，身体从站立慢慢转为坐姿。"),
+     new Act("趴下入睡","lieDown","自由活动随机选中睡眠时先趴下。","接着进入睡眠，待自然醒来再伸展。"),
+     new Act("睡中动耳","","自由活动时，在睡着的小猫旁轻移光标。","它可能动一下耳朵，微微睁眼后继续睡。"),
+     new Act("沿窗漫步","","保留一段可见的窗口上边缘。","上方空间充足、没有被遮挡时可能沿边散步。"),
+     new Act("横线探路","","自由活动时可能沿软件里的长横线走。","仅在本机识别，纹理复杂或移动时可能看不清。"),
+     new Act("弹窗惊逃","","非全屏窗口新弹出或切到前台时盖住了小猫。","它会先受惊再跑到窗外。移动、缩放或最大化不触发。"),
+     new Act("踩空摔倒","","沿窗口或界面横线行走时，脚下的支撑突然消失。","原地眩晕倒地，短暂停留再起身。还没走到时只会改道。"),
+     new Act("跨窗跳跃","","把两个有上方余量的窗口并排放置。","高度相近、距离合适时，有机会蹬地跳过去。"),
+     new Act("探索新窗口","","自由活动时出现新窗或可见上沿大幅变化。","温和 55%、活泼 85%、高冷 30%，冷却 24 秒。","上方需留够空间，移动或关闭窗口会中断探索。")
+    },
+    new[]{
+     new Act("竖耳听声","","发现值得探索的新窗口或任务栏提醒时。","耳朵先动，接着抬头转向目标。"),
+     new Act("拍消息图标","","开启新消息提醒后，首次响应会拍两下图标。","只观察可见任务栏的闪烁或橙色变化，不点击。","两次检测至少间隔 20 秒，同一位置休息 45～75 秒。"),
+     new Act("图标打盹","","新消息提醒时，偶尔会趴在图标上打个短盹。","包含趴下与醒来共约 5.5～8 秒，鼠标靠近会让开。"),
+     new Act("扑闪光","","新消息提醒时，可能把闪烁的图标当作影子。","抬起前身看准图标，双爪扑下，然后离开。"),
+     new Act("低头嗅探","","新消息提醒时，可能凑近图标闻两下。","鼻尖轻轻起伏，尾巴抬起，随后走开。"),
+     new Act("走开又偷看","","新消息提醒时，可能先低头观察图标。","走开两步，转头偷看一眼，再继续离开。")
+    }
+   };
+   int group;
+   readonly System.Windows.Forms.Timer hoverDelay=new System.Windows.Forms.Timer{Interval=5000};
+   Tile hovered;
+   Act hoveredAct;
+   Control bubble;
+   void Dismiss(){
+    hoverDelay.Stop();hovered=null;hoveredAct=null;
+    if(bubble!=null){bubble.Dispose();bubble=null;}
+   }
+   sealed class Hint:Control {
+    internal Hint(){DoubleBuffered=true;TabStop=false;}
+   }
+   void ShowHint(Tile tile,Act act){
+    Dismiss();
+    hovered=tile;hoveredAct=act;
+    int w=Px(436),pad=Px(19),line=Px(24),h=Px(62)+act.Lines.Length*line;
+    foreach(string row in act.Lines)w=Math.Max(w,TextRenderer.MeasureText(row,small).Width+Px(60));
+    int x=Math.Max(Px(14),Math.Min(ClientSize.Width-w-Px(14),tile.Left+(tile.Width-w)/2));
+    bool above=tile.Top>h+Px(12);
+    int y=above?tile.Top-h-Px(3):tile.Bottom+Px(3);
+    int center=tile.Left+tile.Width/2-x;
+    var hint=new Hint{Bounds=new Rectangle(x,y,w,h),BackColor=Color.FromArgb(255,251,240),AccessibleName=act.Name,AccessibleDescription=string.Join(" ",act.Lines)};
+    int radius=Px(15),d=2*radius,tip=Px(9),top=above?0:tip,bottom=above?h-tip:h;
+    using(var shape=new GraphicsPath()){
+     shape.AddArc(0,top,d,d,180,90);
+     if(!above)shape.AddLines(new[]{new Point(center-tip,top),new Point(center,0),new Point(center+tip,top)});
+     shape.AddArc(w-d,top,d,d,270,90);shape.AddArc(w-d,bottom-d,d,d,0,90);
+     if(above)shape.AddLines(new[]{new Point(center+tip,bottom),new Point(center,h),new Point(center-tip,bottom)});
+     shape.AddArc(0,bottom-d,d,d,90,90);shape.CloseFigure();
+     hint.Region=new Region(shape);
+    }
+    hint.Paint+=(s,e)=>{
+     var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+     using(var path=new GraphicsPath()){
+      path.AddArc(1,top+1,d,d,180,90);
+      if(!above)path.AddLines(new[]{new Point(center-tip,top+1),new Point(center,1),new Point(center+tip,top+1)});
+      path.AddArc(w-d-2,top+1,d,d,270,90);path.AddArc(w-d-2,bottom-d-2,d,d,0,90);
+      if(above)path.AddLines(new[]{new Point(center+tip,bottom-2),new Point(center,h-2),new Point(center-tip,bottom-2)});
+      path.AddArc(1,bottom-d-2,d,d,90,90);path.CloseFigure();
+      using(var pen=new Pen(Color.FromArgb(227,177,89),Math.Max(1,zoom)))g.DrawPath(pen,path);
+     }
+     var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine;
+     TextRenderer.DrawText(g,act.Name,bold,new Rectangle(pad,top+Px(9),w-2*pad,line),ink,flags);
+     string kind=act.Key==""?"场景触发":"可表演";
+     Fill(g,cream,new Rectangle(w-Px(98),top+Px(9),Px(79),line),Px(11));
+     TextRenderer.DrawText(g,kind,small,new Rectangle(w-Px(98),top+Px(9),Px(79),line),ink,flags|TextFormatFlags.HorizontalCenter);
+     for(int i=0;i<act.Lines.Length;i++){
+      int row=top+Px(37)+i*line;
+      using(var brush=new SolidBrush(Color.FromArgb(200,132,34)))g.FillEllipse(brush,pad,row+line/2-Px(3),Px(6),Px(6));
+      TextRenderer.DrawText(g,act.Lines[i],small,new Rectangle(pad+Px(14),row,w-2*pad-Px(14),line),muted,flags);
+     }
+    };
+    bubble=hint;Controls.Add(hint);hint.BringToFront();
+   }
+   void ActionPage(){
+    int total=0;foreach(var list in acts)total+=list.Length;
+    LabelAt("共 "+total+" 项",32,206,92,bold,ink);
+    for(int i=0;i<sections.Length;i++){
+     int j=i;ButtonAt(sections[i]+"  "+acts[i].Length,122+i*119,202,114,()=>group=j,i==group);
+    }
+    for(int i=0;i<acts[group].Length;i++){
+     var act=acts[group][i];
+     bool play=act.Key!=""&&app._catVisible&&(act.Key!="shadow"||app.play==3);
+     var tile=new Tile{Text=act.Name,Font=normal,Bounds=R(32+i%4*172,257+i/4*54,164,38),
+      Tint=act.Key==""?Color.White:cream,ForeColor=ink,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,
+      AccessibleDescription=string.Join(" ",act.Lines)};
+     tile.MouseEnter+=(s,e)=>{Dismiss();hovered=tile;hoveredAct=act;hoverDelay.Start();};
+     tile.MouseLeave+=(s,e)=>{if(hovered==tile)Dismiss();};
+     tile.Click+=(s,e)=>{
+      if(!play){ShowHint(tile,act);return;}
+      Dismiss();
+      if(app.play==3)app.WebAction(act.Key);else app.MenuAction(act.Key);
+     };
+     Controls.Add(tile);
+    }
+    LabelAt("浅黄可点选表演，白色可查看触发条件。悬停 5 秒查看每项说明。",32,422,680,bold,ink);
+    LabelAt(!app._catVisible?"先显示猫咪才能表演。":app.play!=3?"抓影子需要开启自由活动。部分场景只在自由活动时触发。":"互动中可直接操作小猫。性格、新消息提醒和毛球时间在自由活动页调整。",32,455,680,normal,muted);
+   }
    Tile badge;
    public void UpdateBadge(){
     if(badge==null||badge.IsDisposed)return;
@@ -78,7 +225,13 @@ namespace CatCursorDesktop {
     }
    }
    public Dashboard(CatAppContext owner){
-    app=owner;Text="Cat Cursor   ·   桌面猫咪   v1.8.2";Icon=app.CreateTrayIcon(true);
+    hoverDelay.Tick+=(s,e)=>{
+     hoverDelay.Stop();
+     if(hovered!=null&&!hovered.IsDisposed&&Visible&&hovered.ClientRectangle.Contains(hovered.PointToClient(Cursor.Position)))ShowHint(hovered,hoveredAct);
+    };
+    VisibleChanged+=(s,e)=>{if(!Visible)Dismiss();};
+    Deactivate+=(s,e)=>Dismiss();
+    app=owner;Text="Cat Cursor   ·   桌面猫咪   v1.9.6";Icon=app.CreateTrayIcon(true);
     AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
     FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;DoubleBuffered=true;
     BackColor=paper;
@@ -140,13 +293,13 @@ namespace CatCursorDesktop {
     Image cat=art[app._coat=="orange"?1:0];
     if(cat!=null)g.DrawImage(cat,R(460,0,260,130));
     TextRenderer.DrawText(g,"桌面猫咪",title,R(28,22,300,49),ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
-    TextRenderer.DrawText(g,"Cat Cursor    /    v1.8.2",normal,R(31,72,320,30),muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
+    TextRenderer.DrawText(g,"Cat Cursor    /    v1.9.6",normal,R(31,72,320,30),muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
     using(var pen=new Pen(Color.FromArgb(232,229,221))){
      for(int i=0;i<5;i++)if(page!=2||i==0||i==4)g.DrawLine(pen,Px(32),Px(192+i*78),Px(712),Px(192+i*78));
     }
    }
    public void RefreshPage(){
-    SuspendLayout();while(Controls.Count>0)Controls[0].Dispose();
+    Dismiss();SuspendLayout();while(Controls.Count>0)Controls[0].Dispose();
     badge=new Tile{Bounds=R(214,70,115,34),Font=normal,Tint=honey,ForeColor=ink,Cursor=Cursors.Hand};
     badge.Click+=(s,e)=>ShowUpdates();Controls.Add(badge);UpdateBadge();
     string[] nav={"外观与跟随","玩耍与音效","互动动作","系统设置","自由活动"};
@@ -189,25 +342,21 @@ namespace CatCursorDesktop {
      Controls.Add(value);Controls.Add(slider);
      ButtonAt("试听",624,443,88,()=>app.audio.Preview(),false,app.soundOn);
     }else if(page==2){
-     LabelAt("点选动作，让猫咪表演一次",32,214,520,bold,ink);
-     string[] names={"喵叫","滚动","伸懒腰","加载转圈","呼噜转圈","眩晕倒地","睡觉","睡醒伸展"};
-     string[] actions={"meow","roll","stretch","loading","purr360","spinFall","sleep","wake"};
-     for(int i=0;i<8;i++){int j=i;ButtonAt(names[i],32+i%4*172,260+i/4*54,164,()=>app.MenuAction(actions[j]),false,app._catVisible);}
-     LabelAt("鼠标与键盘",32,380,320,bold,ink);
-     LabelAt("左键、右键、中键分别拍出左爪、右爪和双爪。滚轮翻滚，按住左键拖动可伸展。",32,415,680,normal,muted);
-     LabelAt("轻晃鼠标会呼噜转圈，用力晃动会眩晕倒地。按音量键会喵叫。",32,446,680,normal,muted);
+     ActionPage();
     }else if(page==4){
      Row(0,"自由活动模式",app._web==null?"动画引擎不可用，请使用独立版":"保留系统指针，全屏或播放媒体时也会活动");
      ButtonAt(app.roam?"已开启":"已关闭",612,209,100,app.ToggleRoam,app.roam,app.roam||app._web!=null);
-     Row(1,"偶尔喵叫","仅自由活动时随机叫，共用玩耍与音效页的音量");
-     ButtonAt(app.roam&&app.chatter?"已开启":"已关闭",612,287,100,()=>{app.chatter=!app.chatter;app.SaveSettings();},app.roam&&app.chatter,app.roam);
-     Row(2,"收起毛线球","超过这段时间没碰球，小猫会把球推出屏幕");
+     Row(1,"新消息提醒","识别可见图标闪烁或变橙，只拍不点击");
+     ButtonAt(app.notifyFlash?"已开启":"已关闭",612,287,100,app.ToggleFlash,app.notifyFlash,app.roam);
+     ButtonAt(app.roam&&app.chatter?"偶尔喵叫 · 开":"偶尔喵叫 · 关",440,209,162,()=>{app.chatter=!app.chatter;app.SaveSettings();},app.roam&&app.chatter,app.roam);
+     Row(2,"毛球渐隐时间","闲置后逐渐透明，碰球恢复，到时消失");
      var timeout=new NumericUpDown{Minimum=1,Maximum=86400,Value=app.unusedSeconds,Bounds=R(494,371,126,30),AccessibleName="毛球闲置秒数"};
      timeout.ValueChanged+=(s,e)=>{app.unusedSeconds=(int)timeout.Value;app.SaveSettings();};
      Controls.Add(timeout);LabelAt("秒",633,369,68,normal,ink);
-     Row(3,"逗逗它","大幅晃动召唤，拖住猫或毛球可甩出");
-     LabelAt("甩猫 5～10 次会躲你，甩球出屏偶尔会捡回",390,443,325,normal,ink);
-     LabelAt("横线识别仅在本机采样，不保存屏幕图像",390,468,325,small,muted);
+     Row(3,"性格与记忆   ·   亲近度 "+app.bond,"抛球 +1，甩猫 −1，保存在本机");
+     string[] traits={"温和","活泼","高冷"};
+     for(int i=0;i<traits.Length;i++){int j=i;ButtonAt(traits[j],360+76*i,443,69,()=>{app.personality=j;app.SaveSettings();},app.personality==j);}
+     ButtonAt("重置亲近度",588,443,124,()=>{if(MessageBox.Show(this,"把亲近度恢复到 0？性格和其他设置不会改变。","重置亲近度",MessageBoxButtons.OKCancel)==DialogResult.OK){app.bond=0;app.SaveSettings();}});
     }else{
      Row(0,"隐藏系统光标","关闭后同时显示系统指针和猫咪");Toggle(0,app._hideSystemCursor,app.ToggleHideSystemCursor);
      Row(1,"调试黄点","标出系统光标实际点击的位置");Toggle(1,app._showHotspotDot,app.ToggleHotspotDot);
@@ -221,7 +370,7 @@ namespace CatCursorDesktop {
     ResumeLayout();Invalidate();
    }
    protected override void Dispose(bool disposing){
-    if(disposing){foreach(var image in art)if(image!=null)image.Dispose();normal.Dispose();small.Dispose();bold.Dispose();title.Dispose();if(Icon!=null)Icon.Dispose();}
+    if(disposing){Dismiss();hoverDelay.Dispose();foreach(var image in art)if(image!=null)image.Dispose();normal.Dispose();small.Dispose();bold.Dispose();title.Dispose();if(Icon!=null)Icon.Dispose();}
     base.Dispose(disposing);
    }
   }

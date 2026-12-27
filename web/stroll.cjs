@@ -159,6 +159,9 @@ class Stroll {
   this.active=a;
   a.time=0;a.start=this.pose;a.ox=this.x;a.oy=this.y;a.yaw=this.yaw;
   if(a.kind==='walk'){
+   // Only the horizontal leg of the route is supported by this ledge.
+   a.onEdge=!!a.edge&&Math.abs(a.oy-(a.edge[3]-6*this.s))<3&&
+     a.ox>=a.edge[1]-2&&a.ox<=a.edge[2]+2;
    a.dist=distance(this,a);a.duration=Math.max(.35,a.dist/((a.jog?138:65)*this.s));
    a.target=Math.atan2(a.x-this.x,(a.y-this.y)/.375);
    if(a.pursuit&&a.dist>0)planPursuit(a);
@@ -183,7 +186,19 @@ class Stroll {
   if(!this.active)this.start(edges);
   let a=this.active;
   const valid=edge=>!edge||edges.some(e=>e.every((n,i)=>n===edge[i]));
-  if((!valid(a.edge)||!valid(a.takeoff))&&(a.kind!=='jump'||a.time<.69)){
+  if(a.onEdge&&!valid(a.edge)){
+   const base=a.edge;
+   const support=edges.find(e=>(base[0]<0?e[0]<0:e[0]===base[0])&&
+    Math.abs(e[3]-base[3])<=3&&this.x>=e[1]-3&&this.x<=e[2]+3);
+   if(!support){
+    // Drop the stale route, including any queued jump. Keep the root fixed.
+    this.queue=[{kind:'gesture',clip:'spinFall',trip:true,duration:CatClips.clips.spinFall.duration}];
+    this.wait(.55);this.start(edges);a=this.active;
+   }else if(a.x<support[1]||a.x>support[2]){
+    // The path ahead was cut short but the cat still has a foothold.
+    this.queue=[];this.wait(.55);this.start(edges);a=this.active;
+   }
+  }else if((!valid(a.edge)||!valid(a.takeoff))&&(a.kind!=='jump'||a.time<.69)){
    this.queue=[];this.wait(2.5);this.start(edges);a=this.active;
   }
   a.time=Math.min(a.duration,a.time+dt);
@@ -249,6 +264,7 @@ class Stroll {
   this.pose=pose;
   if(t>=a.duration)this.active=null;
   return {x:this.x,y:this.y,rootX:this.x,rootY:this.y,scale:f.scale,orange:f.orange,state,pose,hit,
+   lineY:a.onEdge&&a.edge[0]<0?a.edge[3]:0,
    ball:this.play.ball.b,area:this.play.area};
  }
 }

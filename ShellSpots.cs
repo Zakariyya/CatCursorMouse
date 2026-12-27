@@ -9,6 +9,108 @@ using Microsoft.Win32;
 using Accessibility;
 
 namespace CatCursorDesktop {
+ // Observe a narrow strip of the visible shell only. No app names or text.
+ sealed class TaskbarBlink {
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr root,IntPtr after,string cls,string text);
+  [StructLayout(LayoutKind.Sequential)]struct RECT {public int left,top,right,bottom;}
+  [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr w,out RECT rect);
+  [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr h,int flags);
+  [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(Point pt);
+  [DllImport("user32.dll")]static extern bool GetCursorPos(out Point pt);
+  Timer timer;
+  int generation,busy;
+  string pending;
+  public string Take(){return Interlocked.Exchange(ref pending,null);}
+  public void Stop(){
+   lock(this){generation++;if(timer!=null)timer.Dispose();timer=null;pending=null;}
+  }
+  public void Start(Rectangle area,Rectangle desktop){
+   Stop();
+   int token=generation;
+   var detector=new Detector();
+   var clock=Stopwatch.StartNew();
+   timer=new Timer(delegate{
+    if(Interlocked.Exchange(ref busy,1)!=0)return;
+    try{
+     foreach(string cls in new[]{"Shell_TrayWnd","Shell_SecondaryTrayWnd"}){
+      IntPtr h=IntPtr.Zero;
+      while((h=FindWindowEx(IntPtr.Zero,h,cls,null))!=IntPtr.Zero){
+       RECT raw;
+       if(!GetWindowRect(h,out raw))continue;
+       var bar=Rectangle.Intersect(area,Rectangle.FromLTRB(raw.left,raw.top,raw.right,raw.bottom));
+       if(Math.Min(bar.Width,bar.Height)<16||Math.Max(bar.Width,bar.Height)<160)continue;
+       Point cursor;GetCursorPos(out cursor);
+       using(var image=new Bitmap(bar.Width,bar.Height)){
+        using(var g=Graphics.FromImage(image))g.CopyFromScreen(bar.Location,Point.Empty,bar.Size);
+        var target=detector.Sample(image,bar,cursor,clock.ElapsedMilliseconds);
+        if(target.HasValue&&GetAncestor(WindowFromPoint(target.Value),2)==h){
+         lock(this)if(token==generation)pending="blink:"+(target.Value.X-desktop.X)+":"+(target.Value.Y-desktop.Y);
+        }
+       }
+       return;
+      }
+     }
+    }catch(Exception e){Trace.WriteLine(e.GetType().Name);}
+    finally{Interlocked.Exchange(ref busy,0);}
+   },null,0,160);
+  }
+  internal sealed class Detector {
+   sealed class Cell {
+    public Color[] basis=new Color[18];
+    public int count,warm;
+    public long last;
+    public bool away;
+   }
+   Cell[] cells;
+   Rectangle bounds;
+   long quiet,lastSample;
+   public Point? Sample(Bitmap image,Rectangle bar,Point cursor,long now){
+    if(now<quiet)return null;
+    bool wide=bar.Width>bar.Height;
+    int length=wide?bar.Width:bar.Height,side=wide?bar.Height:bar.Width;
+    const int step=9;
+    if(bounds!=bar||now-lastSample>650){cells=null;bounds=bar;}
+    lastSample=now;
+    if(cells==null)cells=new Cell[length/step];
+    int first=-1,last=-1,changed=0,amberStart=-1,amberEnd=-1;
+    for(int i=0;i<cells.Length;i++){
+     int mid=i*step+4;
+     var point=new Point(bar.X+(wide?mid:side/2),bar.Y+(wide?side/2:mid));
+     if(Math.Abs(point.X-cursor.X)<40&&Math.Abs(point.Y-cursor.Y)<40){cells[i]=null;continue;}
+     var c=cells[i];
+     bool reset=c==null||now-c.last>1600;
+     if(reset)c=cells[i]=new Cell{last=now};
+     int different=0,warm=0;
+     for(int j=0;j<18;j++){
+      int x=mid+3*(j%3-1),y=side*(5+6*(j/3))/40;
+      var color=image.GetPixel(wide?x:y,wide?y:x);
+      if(reset)c.basis[j]=color;
+      var b=c.basis[j];
+      // Look for a new warm background, including translucent amber on
+      // dark themes. An unchanged orange logo contributes no votes.
+      if(color.R-color.B>=24&&color.R-color.G>=9&&color.G>=color.B-6&&
+         color.R-color.B-(b.R-b.B)>=20)warm++;
+      if(Math.Max(Math.Abs(color.R-b.R),Math.Max(Math.Abs(color.G-b.G),Math.Abs(color.B-b.B)))>=23)different++;
+     }
+     if(different>=5)changed++;
+     c.warm=warm>=8?c.warm+1:0;
+     if(c.warm>=2){if(amberStart<0)amberStart=i;amberEnd=i;}
+     if((!c.away&&different>=5)||(c.away&&different<=1)){
+      c.away=!c.away;c.last=now;c.count++;
+     }
+     if(c.count>=3){if(first<0)first=i;last=i;}
+    }
+    // Ignore theme changes, desktop transitions and distant simultaneous changes.
+    if(amberEnd-amberStart>=2){first=amberStart;last=amberEnd;}
+    if(changed>18||last-first>16){cells=null;return null;}
+    if(first<0)return null;
+    int pos=(first+last+1)*step/2;
+    quiet=now+20000;cells=null;
+    return new Point(bar.X+(wide?pos:side/2),bar.Y+(wide?side/2:pos));
+   }
+  }
+ }
+
  // Read geometry on a background MTA. Never select, move or open a shell item.
  sealed class ShellSpots {
   delegate bool EnumProc(IntPtr w,IntPtr l);
@@ -129,6 +231,35 @@ namespace CatCursorDesktop {
  // Top-level windows arrive in Z order. Subtract every higher window from
  // each potential foothold, including the space occupied by the cat's head.
  sealed class WindowLedges {
+  [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+  internal sealed class WindowInfo {
+   internal long id;
+   internal Rectangle bounds;
+   internal bool expanded;
+  }
+  internal sealed class Changes {
+   List<WindowInfo> prior;
+   long lastFocus;
+   internal WindowInfo Observe(List<WindowInfo> now,long focus,bool dragging,Rectangle area){
+    var before=prior;long oldFocus=lastFocus;
+    prior=now;lastFocus=focus;
+    if(before==null||dragging)return null;
+    foreach(var item in now){
+     if(!item.bounds.IntersectsWith(area))continue;
+     // Only consider the foremost normal window. Moving that window,
+     // resizing it, or leaving full screen does not create a new event.
+     if(item.expanded||MediaGuard.Covers(item.bounds,area))return null;
+     var old=before.Find(w=>w.id==item.id);
+     if(old==null)return item;
+     if(old.expanded||!old.bounds.Equals(item.bounds)||focus!=item.id||oldFocus==focus)return null;
+     return item;
+    }
+    return null;
+   }
+  }
+  string popup;
+  public string TakePopup(){return Interlocked.Exchange(ref popup,null);}
   delegate bool EnumProc(IntPtr w,IntPtr l);
   [DllImport("user32.dll")]static extern bool EnumWindows(EnumProc fn,IntPtr l);
   [DllImport("user32.dll")]static extern bool IsIconic(IntPtr hwnd);
@@ -141,16 +272,40 @@ namespace CatCursorDesktop {
   [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr w,System.Text.StringBuilder name,int length);
   [StructLayout(LayoutKind.Sequential)]struct RECT {public int left,top,right,bottom;}
   volatile string data="-";
+  public volatile int WatchY;
   public string Data {get{return data;}}
   Timer timer;
   int generation,busy;
   public void Start(Rectangle area,Rectangle desktop,double scale,bool detectLines=false){
    Stop();int token=generation,cycle=0;string lines="-";
+   var changes=new Changes();
    timer=new Timer(delegate{
     if(Interlocked.Exchange(ref busy,1)!=0)return;
-    try{string next=Scan(area,desktop,scale);if(detectLines&&cycle++%6==0){
-      lines="-";
-      try{lines=ScreenLines(area,desktop,scale);}catch(Exception ex){Trace.WriteLine(ex.GetType().Name);}
+    try{
+     var windows=detectLines?new List<WindowInfo>():null;
+     string next=Scan(area,desktop,scale,windows);if(detectLines){
+      var opened=changes.Observe(windows,GetForegroundWindow().ToInt64(),
+       GetAsyncKeyState(1)<0||GetAsyncKeyState(2)<0,area);
+      if(opened!=null&&token==Volatile.Read(ref generation)){
+       var b=opened.bounds;
+       popup="popup:"+opened.id+":"+(b.Left-desktop.Left)+":"+(b.Top-desktop.Top)+":"+(b.Right-desktop.Left)+":"+(b.Bottom-desktop.Top);
+      }
+      int watch=WatchY;
+      try{
+       if(cycle++%6==0)lines=ScreenLines(area,desktop,scale);
+       if(watch>0&&watch+desktop.Top>=area.Top+4&&watch+desktop.Top<area.Bottom-4){
+        // Check just the eight rows around the paws between desktop scans.
+        var band=new Rectangle(area.Left,watch+desktop.Top-4,area.Width,8);
+        string sample=ScreenLines(band,desktop,scale,true);
+        var keep=new List<string>();
+        if(lines!="-")foreach(string item in lines.Split(';')){
+         int y=int.Parse(item.Substring(item.LastIndexOf(',')+1));
+         if(Math.Abs(y-watch)>3)keep.Add(item);
+        }
+        if(sample!="-")keep.Add(sample);
+        lines=keep.Count==0?"-":string.Join(";",keep);
+       }
+      }catch(Exception ex){Trace.WriteLine(ex.GetType().Name);}
      }
      if(token==Volatile.Read(ref generation))data=lines=="-"?next:next=="-"?lines:next+";"+lines;}
     catch(Exception e){Trace.WriteLine(e.GetType().Name);}
@@ -159,25 +314,25 @@ namespace CatCursorDesktop {
   }
   public void Stop(){
    Interlocked.Increment(ref generation);
-   if(timer!=null){timer.Dispose();timer=null;}data="-";
+   if(timer!=null){timer.Dispose();timer=null;}data="-";WatchY=0;popup=null;
   }
-  static string ScreenLines(Rectangle area,Rectangle desktop,double scale){
+  static string ScreenLines(Rectangle area,Rectangle desktop,double scale,bool band=false){
    using(var image=new Bitmap(area.Width,area.Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb)){
     using(var g=Graphics.FromImage(image))g.CopyFromScreen(area.Location,Point.Empty,area.Size);
-    return Lines(image,area.X-desktop.X,area.Y-desktop.Y,scale);
+    return Lines(image,area.X-desktop.X,area.Y-desktop.Y,scale,band);
    }
   }
   // Sample every third column but every row, including one-pixel separators.
-  internal static string Lines(Bitmap image,int ox,int oy,double scale){
+  internal static string Lines(Bitmap image,int ox,int oy,double scale,bool band=false){
    int w=image.Width,h=image.Height,pad=(int)(48*scale),minimum=Math.Max(168,(int)(180*scale));
    var map=image.LockBits(new Rectangle(0,0,w,h),System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
    var found=new List<Rectangle>();
    try{
     int[] prev=new int[w],row=new int[w];
-    int first=Math.Max(1,(int)(108*scale));
+    int first=band?1:Math.Max(1,(int)(108*scale));
     if(first>=h)return "-";
     Marshal.Copy(IntPtr.Add(map.Scan0,(first-1)*map.Stride),prev,0,w);
-    for(int y=first;y<h-16;y++){
+    for(int y=first;y<(band?h:h-16);y++){
      Marshal.Copy(IntPtr.Add(map.Scan0,y*map.Stride),row,0,w);
      int start=0,sign=0;
      for(int x=0;x<w+3;x+=3){
@@ -198,7 +353,7 @@ namespace CatCursorDesktop {
    var result=new List<string>();
    for(int i=0;i<Math.Min(32,found.Count);i++){
     Rectangle r=found[i*found.Count/Math.Min(32,found.Count)];
-    result.Add("-"+(1+r.Y*w+r.X)+","+(ox+r.Left+pad)+","+(ox+r.Right-pad)+","+(oy+r.Y));
+    result.Add("-"+(1+(oy+r.Y)*(long)w+r.X)+","+(ox+r.Left+pad)+","+(ox+r.Right-pad)+","+(oy+r.Y));
    }
    return result.Count==0?"-":string.Join(";",result);
   }
@@ -214,7 +369,7 @@ namespace CatCursorDesktop {
    }
    return parts;
   }
-  internal static string Scan(Rectangle area,Rectangle desktop,double scale){
+  internal static string Scan(Rectangle area,Rectangle desktop,double scale,List<WindowInfo> windows=null){
    var above=new List<Rectangle>();var edges=new List<string>();
    int margin=(int)Math.Ceiling(48*scale)+3,height=(int)Math.Ceiling(105*scale);
    uint own;using(var proc=Process.GetCurrentProcess())own=(uint)proc.Id;
@@ -225,10 +380,15 @@ namespace CatCursorDesktop {
     if(DwmInt(win,14,out hidden,4)==0&&hidden!=0)return true;
     if(DwmRect(win,9,out bounds,16)!=0)return true;
     var r=Rectangle.FromLTRB(bounds.left,bounds.top,bounds.right,bounds.bottom);
-    if(!r.IntersectsWith(area)||r.Width<2||r.Height<2)return true;
+    if(r.Width<2||r.Height<2)return true;
     var name=new System.Text.StringBuilder(100);GetClassName(win,name,100);
     if(name.ToString()=="WorkerW"||name.ToString()=="Progman")return true;
     int style=GetWindowLongW(win,-16),ex=GetWindowLongW(win,-20);
+    if(windows!=null&&(ex&0x080000a0)==0&&r.Width>=100&&r.Height>=70&&
+       name.ToString()!="Shell_TrayWnd"&&name.ToString()!="Shell_SecondaryTrayWnd"){
+     windows.Add(new WindowInfo{id=win.ToInt64(),bounds=r,expanded=IsZoomed(win)});
+    }
+    if(!r.IntersectsWith(area))return true;
     if(!IsZoomed(win)&&(style&0x00c40000)!=0&&(ex&0x080000a0)==0&&r.Height>=80&&r.Top>=area.Top+height&&r.Top<area.Bottom-20){
      var strip=Rectangle.FromLTRB(Math.Max(area.Left,r.Left),r.Top-height,Math.Min(area.Right,r.Right),r.Top+3);
      foreach(var part in VisibleParts(strip,above)){

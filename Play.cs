@@ -50,8 +50,11 @@ namespace CatCursorDesktop {
   long checkedAt=-10000;
   public bool Blocked(long now){
    if(Fullscreen())return true;
+   return MediaPlaying(now);
+  }
+  public bool MediaPlaying(long now){
    long age=now-Interlocked.Read(ref checkedAt);
-   if(age>1000&&Interlocked.CompareExchange(ref running,1,0)==0){
+   if(age>500&&Interlocked.CompareExchange(ref running,1,0)==0){
     ThreadPool.QueueUserWorkItem(delegate{
      try{blocked=Playing();}catch(Exception e){Trace.WriteLine(e);blocked=false;}
      finally{Interlocked.Exchange(ref checkedAt,now);Interlocked.Exchange(ref running,0);}
@@ -106,7 +109,7 @@ namespace CatCursorDesktop {
   int play,volume=25;
   bool playSound,roam=true,chatter,dragging;
   internal static bool RoamEnabled(object saved){return !object.Equals(saved,0);}
-  int unusedSeconds=300;
+  int unusedSeconds=300,personality,bond;
   void ToggleRoam(){
    EndPlay();roam=!roam;
    if(roam&&_osCursorHidden)RestoreSystemCursors();
@@ -117,6 +120,14 @@ namespace CatCursorDesktop {
    if(!dragging)return;
    dragging=false;_overlay.Capture=false;
    WebAction("toss");
+  }
+  readonly TaskbarBlink blink=new TaskbarBlink();
+  bool notifyFlash;
+  void ToggleFlash(){
+   notifyFlash=!notifyFlash;
+   if(notifyFlash&&play==3)blink.Start(playArea,_desktop);
+   else{blink.Stop();WebAction("cancelBlink");}
+   SaveSettings();
   }
   readonly WindowLedges ledges=new WindowLedges();
   bool resumeInput,automatic=true,soundOn=true,cancelPlay,guarded=true;
@@ -135,8 +146,15 @@ namespace CatCursorDesktop {
    _overlay.MouseUp+=(s,e)=>{if(e.Button==MouseButtons.Left)ReleaseCat();};
    _overlay.MouseCaptureChanged+=(s,e)=>{if(!_overlay.Capture)ReleaseCat();};
    audio=new CatSound(_baseDir);
+   audio.ExternalSound=()=>media.MediaPlaying(clock.ElapsedMilliseconds)||OtherAudio.Playing();
    SetVolume();
-   if(_web!=null)_web.Sound=(state,fx)=>audio.Update(state,fx,_coat=="orange",clock.ElapsedMilliseconds);
+   if(_web!=null)_web.Sound=(state,fx)=>{
+    if(play==3&&(fx&96)!=0){
+     int updated=Math.Max(-20,Math.Min(20,bond+((fx&32)!=0?1:0)-((fx&64)!=0?1:0)));
+     if(updated!=bond){bond=updated;SaveSettings();}
+    }
+    audio.Update(state,fx&15,_coat=="orange",clock.ElapsedMilliseconds);
+   };
    if(Array.IndexOf(Environment.GetCommandLineArgs(),"--settings")>=0)OpenPanel();
   }
   void SetVolume(){
@@ -163,6 +181,7 @@ namespace CatCursorDesktop {
    }
    autoLast=0;play=mode;cancelPlay=false;
    SetVolume();
+   if(mode==3&&notifyFlash)blink.Start(playArea,_desktop);
    if(mode>=2)ledges.Start(playArea,_desktop,_scale,mode==3);
    _overlay.Draggable(mode==3);
    if(toy==null)toy=new CatSurface(1,128);
@@ -189,7 +208,7 @@ namespace CatCursorDesktop {
   void EndPlay(){
    activity=clock.ElapsedMilliseconds;cancelPlay=false;search=null;playSpots="-";
    if(play==0)return;
-   dragging=false;_overlay.Draggable(false);play=0;ledges.Stop();SetVolume();
+   dragging=false;_overlay.Draggable(false);play=0;ledges.Stop();blink.Stop();SetVolume();
    if(_web!=null){_web.BallWindow=null;if(!resumeInput)_web.Invalidate();}
    resumeInput=false;
    if(yarn!=null){yarn.Dispose();yarn=null;}
@@ -201,6 +220,7 @@ namespace CatCursorDesktop {
   }
   void CheckPlay(Point p,bool moved){
    long now=clock.ElapsedMilliseconds;
+   if(soundOn&&volume>0)media.MediaPlaying(now);
    if(moved)activity=now;
    if((play==2||search!=null)&&(moved||cancelPlay)){EndPlay();return;}
    if(_web==null||!_web.Started)return;

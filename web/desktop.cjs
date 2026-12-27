@@ -75,6 +75,7 @@ class Desktop {
     CatRig.coat=f.orange?'orange':'black';
     if(this.roam){
       const result=this.roam.advance(f,dt);
+      this.fx|=this.roam.memoryEvent;
       if(result.hit)this.fx|=1;
       if(result.voice)this.fx|=4;
       return result;
@@ -211,7 +212,16 @@ function ballRenderer(){
      }
    }else ball.draw(g);
    g.restore();
-   return {x,y,data:pixels(canvas)};
+   const data=pixels(canvas);
+   if(f.ballOpacity<1){
+    // WebView returns straight RGBA, native canvas returns premultiplied BGRA.
+    const straight=data instanceof Uint8ClampedArray;
+    for(let i=3;i<data.length;i+=4){
+     if(!data[i])continue;
+     for(let j=straight?i:i-3;j<=i;j++)data[j]=Math.round(data[j]*f.ballOpacity);
+    }
+   }
+   return {x,y,data};
  };
 }
 if(!isMainThread){
@@ -219,7 +229,7 @@ if(!isMainThread){
   parentPort.on('message',f=>{
     const data=render(f);
     const ball=f.ball&&!f.skipBall?drawBall(f):null;
-    parentPort.postMessage({id:f.id,hit:f.hit,x:f.x,y:f.y,state:f.state,size:f.size,data,ball},ball?[data.buffer,ball.data.buffer]:[data.buffer]);
+    parentPort.postMessage({id:f.id,lineY:f.lineY,hit:f.hit,x:f.x,y:f.y,state:f.state,size:f.size,data,ball},ball?[data.buffer,ball.data.buffer]:[data.buffer]);
   });
   parentPort.postMessage({ready:true});
 }else if(require.main===module){
@@ -239,7 +249,7 @@ if(!isMainThread){
         const h=Buffer.alloc(48);
         let fx=0;
         while(effects.length&&effects[0].id<=m.id)fx|=effects.shift().bits;
-        h.writeInt32LE(fx|(m.hit?16:0),44);
+        h.writeInt32LE(fx|(m.hit?16:0)|((m.lineY||0)<<8),44);
         if(m.ball){h.writeInt32LE(1,32);h.writeInt32LE(m.ball.x,36);h.writeInt32LE(m.ball.y,40)}
         h.writeInt32LE(m.id);h.writeInt32LE(m.size,4);
         h.writeInt32LE(Math.round(m.x)-m.size/2,8);
@@ -261,7 +271,7 @@ if(!isMainThread){
     const v=line.split(' '),f={id:+v[0],time:+v[1],mode:+v[2],x:+v[3],y:+v[4],cx:+v[5],cy:+v[6],width:+v[7],height:+v[8],scale:+v[9],orange:+v[10],wheelX:+v[11],wheelY:+v[12],reset:+v[13],play:+v[14],area:v.slice(15,19).map(Number),spots:[],edges:[],samples:[],actions:v.slice(22)};
     const [icons,ledges]=v[20].split('|');
     const parseRows=s=>s&&s!=='-'?s.split(';').map(row=>row.split(',').map(Number)):[];
-    if(f.play===3){const [seconds,voice]=icons.split(',');f.unused=+seconds;f.chatter=+voice===1;}
+    if(f.play===3){const [seconds,voice,personality,bond,operating]=icons.split(',');f.operating=+operating===1;f.personality=+personality;f.bond=+bond;f.unused=+seconds;f.chatter=+voice===1;}
     else if(f.reset)f.spots=parseRows(icons);
     f.edges=parseRows(ledges);
     if(v[21]&&v[21]!=='-')for(const point of v[21].split(';')){

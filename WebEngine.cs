@@ -134,7 +134,7 @@ namespace CatCursorDesktop
                     spare.x=BitConverter.ToInt32(h,8);spare.y=BitConverter.ToInt32(h,12);
                     spare.state=Encoding.ASCII.GetString(h,16,16).TrimEnd('\0');
                     lock(frameLock){
-                        if(queued)latest.fx|=older.fx&15;
+                        if(queued)latest.fx|=older.fx&111;
                         var tmp=older;older=latest;latest=spare;spare=tmp;
                         queued=available;
                         available=true;
@@ -143,6 +143,7 @@ namespace CatCursorDesktop
                 }
             }catch(Exception e){if(!disposed){Trace.WriteLine(e);dead=true;}}
         }
+        public int LineY{get;private set;}
         public bool Present(CatSurface target,CatOverlayForm overlay,Rectangle bounds,byte alpha){
             if(!available)return false;
             int x,y,bx,by,sounds;bool ball;string state;
@@ -151,12 +152,12 @@ namespace CatCursorDesktop
                 bool buffered=Smooth&&activeMode!=0&&latest.id==sequence;
                 if(buffered&&!queued)return false;
                 Frame frame=buffered?older:latest;
-                sounds=frame.fx&15;
-                if(!buffered&&queued&&older.id>=firstValid)sounds|=older.fx&15;
+                sounds=frame.fx&111;
+                if(!buffered&&queued&&older.id>=firstValid)sounds|=older.fx&111;
                 queued=false;available=buffered;
                 int frameId=frame.id;
                 if(frame.size!=target.Size || frameId<firstValid)return false;
-                State=state=frame.state;
+                State=state=frame.state;LineY=frame.fx>>8;
                 bx=frame.bx;by=frame.by;ball=frame.hasBall && BallWindow!=null;
                 if(ball)Marshal.Copy(frame.ball,0,BallSurface.Pixels,frame.ball.Length);
                 Marshal.Copy(frame.data,0,target.Pixels,frame.data.Length);x=frame.x;y=frame.y;

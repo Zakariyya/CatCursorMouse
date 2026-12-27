@@ -8,21 +8,84 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const sine=Math.sin(22*Math.PI/180),cosine=Math.cos(22*Math.PI/180);
 const paw=()=>choose(['pawLeft','pawRight','pawBoth']);
 const point=(x,y)=>({x,y});
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const looks=[
+ // gaze radius, chance of exploring, recovery pace, playfulness
+ {radius:245,explore:.22,pace:1.04,play:.11,curiosity:.55},
+ {radius:310,explore:.37,pace:1.25,play:.19,curiosity:.85},
+ {radius:170,explore:.10,pace:.85,play:.06,curiosity:.30}
+];
 
-// Use excursions, not instantaneous speed. A single sweep or small jitter
-// can't summon the cat, regardless of the mouse polling rate.
-function shaking(trace,now){
- return ['x','y'].some(axis=>{
-  let sign=0,peak,first,turns=0,last;
+// Keep both hind toes planted. The front paws hit before the sternum
+// bottoms out. Incoming velocity at contact is deliberately non-zero.
+function shadowPose(p,t){
+ const ramp=(a,b)=>ease((t-a)/(b-a));
+ const load=ramp(0,.14)-ramp(.14,.29);
+ const drop=clamp((t-.53)/.135,0,1)**2;
+ const lift=ramp(.14,.31)-drop;
+ const compression=ramp(.61,.73)-ramp(.73,.88);
+ const bounce=ramp(.73,.88)-ramp(.88,1.08);
+ const stare=ramp(.29,.48)-ramp(.9,1.23);
+ const reach=ramp(.16,.33)-ramp(.54,.665);
+ p.pelvis.y-=7*load+3*lift+3*compression;
+ p.pelvis.z-=4*load+5*lift;
+ p.chest.y+=20*lift-8*load-14*compression+3*bounce;
+ p.head.y+=19*lift-7*load-17*compression+2*bounce-4*stare;
+ p.head.z+=7*stare;p.head.pitch+=-.13*lift+.77*stare;
+ p.eyes.lookY=stare;p.eyes.open*=1-.88*(ramp(.63,.67)-ramp(.69,.78));
+ for(const leg of [p.legFL,p.legFR]){
+  leg.y=26*lift;leg.z+=15*reach;leg.curl=.67*lift;
+ }
+ p.tail.lift+=-.78*(ramp(.17,.37)-ramp(.58,.8))+.43*(ramp(.63,.82)-ramp(.82,1.22));
+ p.earL.pitch+=.35*compression;p.earR.pitch+=.35*compression;
+ p.shadow.scale+=.1*compression;
+ return p;
+}
+
+// Look for repeated strokes between two small regions. Use axis extrema
+// only to find candidates; evaluate the strokes in both dimensions.
+function shaking(trace,now,since=-Infinity){
+ for(const axis of ['x','y']){
+  let sign=0,peak;
+  const turns=[];
   for(const p of trace){
-   if(p.t<now-900)continue;
-   const v=p[axis];
-   if(peak===undefined){peak=v;continue}
-   if(sign*(v-peak)>0)peak=v;
-   if(Math.abs(v-peak)>=90){if(!turns)first=p.t;sign=Math.sign(v-peak);peak=v;last=p.t;turns++}
+   if(p.t<now-820||p.t<=since)continue;
+   if(!peak){peak=p;continue}
+   const delta=p[axis]-peak[axis];
+   if(sign*delta>0){peak=p;continue}
+   if(Math.abs(delta)>=(sign?34:70)){
+    turns.push(peak);sign=Math.sign(delta);peak=p;
+   }
   }
-  return turns>=4&&last-first>=260&&now-last<125;
- });
+  if(turns.length<5)continue;
+  turns.push(peak);
+  // A turn may have just started. Also check the last completed stroke.
+  for(let end=turns.length-1;end>=Math.max(5,turns.length-2);end--){
+   const last=turns[end],first=turns[end-5],duration=last.t-first.t;
+   if(now-last.t>95||duration<255||duration>800)continue;
+   let shortest=Infinity,longest=0,total=0,minMs=Infinity,maxMs=0,drift=0;
+   for(let j=end-4;j<=end;j++){
+    const a=turns[j-1],b=turns[j],length=dist(a,b),ms=b.t-a.t;
+    shortest=Math.min(shortest,length);longest=Math.max(longest,length);
+    minMs=Math.min(minMs,ms);maxMs=Math.max(maxMs,ms);total+=length;
+    if(j>end-4)drift=Math.max(drift,dist(b,turns[j-2]));
+   }
+   if(shortest<90||longest>shortest*2.35||minMs<32||maxMs>205||maxMs>minMs*3)continue;
+   if(total/duration<.95||drift>total*.095)continue;
+   const startMate=turns[end-4],endMate=turns[end-1];
+   const centerDrift=Math.hypot(first.x+startMate.x-last.x-endMate.x,
+     first.y+startMate.y-last.y-endMate.y)/2;
+   if(centerDrift>total*.075)continue;
+   // Reject loops and bent paths whose extrema resemble a straight shake.
+   let path=0,prev=first;
+   for(const p of trace){
+    if(p.t<=first.t||p.t>last.t)continue;
+    path+=dist(prev,p);prev=p;
+   }
+   if(path<=total*1.25)return true;
+  }
+ }
+ return false;
 }
 function launch(trace,now){
  const at=age=>trace.find(p=>p.t>=now-age)||trace.at(-1);
@@ -44,12 +107,17 @@ class Roam extends Stroll{
   this.x=this.limitX(f.x);this.y=this.limitY(f.y);
   this.queue=[];this.trace=[];this.block=0;this.avoid=0;this.tosses=[];this.threshold=Math.floor(rand(5,11));
   this.tossWeight=0;this.lastToss=f.time;
+  this.traits=looks[0];this.bond=0;this.gaze=0;this.nod=0;this.nextShadow=12;
   this.depart();this.nextVoice=this.delay();this.nextHunt=this.delay();
  }
  limitX(x){return clamp(x,this.left+49*this.s,this.right-49*this.s)}
  limitY(y){return clamp(y,this.top+82*this.s,this.bottom-24*this.s)}
  delay(){return 100-240*Math.log(1-Math.random())}
  clear(){this.queue=[];this.active=null}
+ shadow(){
+  this.queue.push({kind:'shadow',duration:1.26});
+  this.nextShadow=this.clock+rand(42,95);
+ }
  depart(){
   let x,y;
   for(let i=0;i<16;i++){
@@ -76,29 +144,33 @@ class Roam extends Stroll{
    this.wait(rand(.15,1.45));
   }
   y=rand(this.top+100*this.s,this.bottom-50*this.s);
-  this.queue.push({kind:'walk',x:this.limitX(x),y,jog:true});
-  this.queue.push({kind:'pull',dir,x,y,duration:rand(1.05,1.85),reach:rand(102,184)*this.s});
+  // Reach beyond the edge before pulling the toy into view.
+  this.queue.push({kind:'walk',x:x+dir*6*this.s,y,jog:true,crop:true,pursuit:true,speed:210*this.s});
+  this.queue.push({kind:'pull',nx:dir,ny:0,crop:true,duration:rand(1.55,2.1),reach:rand(130,192)*this.s});
  }
- playBall(out){
+ playBall(){
   const b=this.play.ball.center(),s=this.s;
+  const out=Math.random()<.12;
   let dir=b.x<(this.left+this.right)/2?-1:1;
   if(!out&&b.x>this.left+116*s&&b.x<this.right-116*s)dir=choose([-1,1]);
   const x=this.limitX(b.x-dir*44*s),y=clamp(b.y+6*s,this.top+49*s,this.bottom-16*s);
   this.queue.push({kind:'walk',x,y,jog:true,pursuit:true,speed:rand(175,305)});
-  this.queue.push({kind:'bat',dir,out,duration:.52,clip:paw()});
+  this.queue.push({kind:'bat',dir,out,duration:.52,clip:out?'pawBoth':paw()});
  }
  plan(edges){
-  if(this.exiting||this.toyMotion){this.wait(.4);return}
-  if(this.visible&&this.now-this.touch>=this.timeout){this.playBall(true);return}
-  if(this.playAgain&&this.visible&&!this.exiting){this.playAgain=false;this.playBall(false);return}
-  if(this.chatter&&this.clock>=this.nextVoice){this.clip('meow');this.nextVoice=this.clock+this.delay();return}
+  if(this.toyMotion){this.wait(.4);return}
+  if(this.playAgain&&this.visible){this.playAgain=false;this.playBall();return}
+  if(this.chatter&&this.clock>=Math.max(this.nextVoice,this.voiceAfter||0)){this.clip('meow');this.nextVoice=this.clock+this.delay();return}
   if(this.clock>=this.nextHunt&&this.clock>this.avoid){
    this.queue.push({kind:'hunt',duration:rand(4,9)});this.nextHunt=this.clock+this.delay();return;
   }
+  if(this.clock>=this.nextShadow&&this.clock>this.avoid&&Math.random()<this.traits.play){
+   this.shadow();return;
+  }
   const p=Math.random();
   if(p<.18)this.nap();
-  else if(p<.34){
-   if(this.visible)this.playBall(false);else this.findBall();
+  else if(p<.34+.09*this.bond+(this.traits.explore-.22)*.45){
+   if(this.visible)this.playBall();else if(this.clock<(this.findAfter||0))this.depart();else this.findBall();
   }else if(p<.6&&edges.length){
    // Select an edge before scoring its jump neighbours to vary the route.
    this.nextBall=this.nextGesture=Infinity;
@@ -107,9 +179,12 @@ class Roam extends Stroll{
    super.plan(edges);
    this.queue.pop();
   }else if(p<.68)this.depart();
-  else if(p<.77)this.clip(paw());
-  else if(p<.84)this.clip('stretch');
-  else if(p<.91)this.clip('purr360');
+  else if(p<.91){
+   // A small shuffled bag keeps occasional gestures varied over long sessions.
+   if(!this.gestures?.length)this.gestures=['paw','stretch','purr360'];
+   const index=Math.floor(Math.random()*this.gestures.length);
+   const name=this.gestures.splice(index,1)[0];this.clip(name==='paw'?paw():name);
+  }
   else this.queue.push({kind:'walk',x:this.limitX(rand(this.left,this.right)),y:this.limitY(rand(this.top,this.bottom)),jog:true});
   this.wait(rand(.38,6.8));
  }
@@ -118,12 +193,6 @@ class Roam extends Stroll{
   const a=this.active;
   if(a.kind==='walk'&&!a.pursuit&&(a.speed||a.dist>380)){
    a.jog=true;a.duration=Math.max(.24,a.dist/(a.speed||245));
-  }
-  if(a.kind==='pull'){
-   const ball=this.play.ball,b=ball.b;
-   ball.carry(a.x+a.dir*(b.r+6),(a.y-6*this.s+b.r*cosine)/sine,.02);
-   for(const p of b.tail){p.x=b.x;p.z=b.z}
-   this.visible=true;
   }
  }
  sample(f){
@@ -144,7 +213,7 @@ class Roam extends Stroll{
   const near=dist(f,center)<=this.play.ball.b.r+5;
   this.toyMotion={held:true,dx:near?center.x-f.x:0,dy:near?center.y-f.y:0};
   this.trace=this.trace.slice(-1);
-  this.exiting=null;this.playAgain=false;this.touch=f.time;
+  this.playAgain=false;this.touch=f.time;
   if(this.active?.kind==='jump')this.queue=[];
   else if(!this.special){
    this.clear();
@@ -156,17 +225,19 @@ class Roam extends Stroll{
  moveToy(f,dt){
   const m=this.toyMotion;
   if(!m)return;
-  this.touch=f.time;
   if(m.held){
+   this.touch=f.time;
    this.placeToy(clamp(f.x+m.dx,this.left,this.right),clamp(f.y+m.dy,this.top,this.bottom),dt);
    if(!f.actions.includes('release'))return;
    const v=launch(this.trace,f.time);
+   if(Math.hypot(v.x,v.y)>55)this.memoryEvent|=32;
    this.trace=[];this.block=this.clock+.35;
    m.held=false;m.vx=v.x;m.vy=v.y;
   }
   const b=this.play.ball,old=b.center(),r=b.b.r;
-  const speed=Math.hypot(m.vx,m.vy),slow=Math.exp(-1.85*dt);
-  const x=old.x+m.vx*(1-slow)/1.85,y=old.y+m.vy*(1-slow)/1.85;
+  const drag=m.cat ? .55 : 1.85;
+  const speed=Math.hypot(m.vx,m.vy),slow=Math.exp(-drag*dt);
+  const x=old.x+m.vx*(1-slow)/drag,y=old.y+m.vy*(1-slow)/drag;
   m.vx*=slow;m.vy*=slow;
   if(!m.exit){
    // Find the first side crossed, including diagonal throws near corners.
@@ -182,8 +253,12 @@ class Roam extends Stroll{
   if(m.exit){
    const e=m.exit;
    if((x-e.x)*e.nx+(y-e.y)*e.ny>=r+6||speed<80){
-    this.visible=false;this.toyMotion=null;
-    if(Math.random()<.58)this.fetchAt=e;
+    this.visible=false;this.toyMotion=null;this.findAfter=this.clock+20;
+    if(!m.cat&&Math.random()<.58)this.fetchAt=e;
+    else if(!this.special&&this.active?.kind!=='jump'&&this.clock>this.avoid){
+     // Lost the toy. Watch its exit, check the player, then wash a paw.
+     this.clear();this.queue.push({kind:'lost',exit:e,duration:2.55});
+    }
    }
   }else if(speed<36)this.toyMotion=null;
  }
@@ -202,7 +277,8 @@ class Roam extends Stroll{
   const angle=Math.atan2(a.nx,a.ny)-a.yaw;
   this.yaw=a.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*turn;
   this.x=a.ox-a.nx*a.reach*k;this.y=a.oy-a.ny*a.reach*k;
-  const p=clip('pawBoth',.42+.035*Math.sin(u*19));
+  let p=clip('pawBoth',.42+.035*Math.sin(u*19));
+  if(a.kind==='pull'&&u<.2)p=this.api.CatPose.lerp(a.start,p,turn);
   const legs=clip('walk',1-(k*a.reach/(42*s))%1);
   p.legBL=legs.legBL;p.legBR=legs.legBR;p.root.yaw=this.yaw;
   // Keep the ball between the projected forepaws on all four sides.
@@ -215,12 +291,178 @@ class Roam extends Stroll{
    for(const pt of this.play.ball.b.tail){pt.x=x;pt.z=y/sine}
   }
   this.placeToy(x,y,dt);this.touch=this.now;
-  if(u===1)this.wait(rand(.5,1.3));
+  if(u===1){this.wait(rand(.5,1.3));if(a.kind==='pull')this.playAgain=true;}
+  return p;
+ }
+ startle(bounds){
+  const [id,l,t,r,b]=bounds,s=this.s;
+  if(!bounds.every(Number.isFinite)||r<=l||b<=t||this.special||this.toyMotion?.held||
+    this.active?.kind==='jump'||this.active?.crop||this.active?.kind==='retrieve')return;
+  if(l<=this.left+2&&r>=this.right-2&&t<=this.top+2&&b>=this.bottom-2)return;
+  // The animation root is at the feet. Test the body, not the transparent layer.
+  if(this.x+24*s<=l||this.x-24*s>=r||this.y+3*s<=t||this.y-59*s>=b)return;
+  const candidates=[];
+  for(const [x,y] of [[l-110*s,this.y],[r+110*s,this.y],[this.x,t-83*s],[this.x,b+141*s]]){
+   const px=this.limitX(x),py=this.limitY(y);
+   const clearance=Math.max(l-px-54*s,px-r-54*s,t-py-15*s,py-b-83*s);
+   const length=Math.hypot(px-this.x,py-this.y);
+   if(clearance>=0&&length>1)candidates.push({x:px,y:py,length});
+  }
+  // A nearly maximized window may leave no physical room outside it.
+  // In that case use the largest free margin without leaving the display.
+  if(!candidates.length){
+   const margins=[[l-this.left,this.left,this.y],[this.right-r,this.right,this.y],
+    [t-this.top,this.x,this.top],[this.bottom-b,this.x,this.bottom]];
+   const [,x,y]=margins.sort((a,b)=>b[0]-a[0])[0];
+   const px=this.limitX(x),py=this.limitY(y);
+   candidates.push({x:px,y:py,length:Math.hypot(px-this.x,py-this.y)});
+  }
+  const goal=candidates.sort((a,b)=>a.length-b.length)[0];
+  if(goal.length<2)return;
+  const dx=(goal.x-this.x)/goal.length,dy=(goal.y-this.y)/goal.length;
+  this.clear();this.alert=null;this.playAgain=false;
+  this.visitAfter=this.clock+12;
+  this.queue.push({kind:'startle',duration:.20});
+  this.queue.push({kind:'escape',fromWindow:id,dx,dy,turn:wrap(Math.atan2(dx,dy/.375)-this.yaw),
+   windup:.115,velocity:0,travel:0,speed:Math.max(740*s,goal.length/1.15),
+   distance:goal.length,fast:true,sprint:true});
+  this.wait(rand(4,7));
+ }
+ noticeWindow(edges,f){
+  // Use real window handles only. Negative IDs are sampled software lines.
+  const active=this.active||this.queue[0];
+  if(active?.visit&&!active.onEdge&&!edges.some(e=>active.edge.every((v,i)=>e[i]===v))){
+   this.clear();this.wait(.24);
+  }
+  if(this.clock<(this.scanAfter||0))return;
+  this.scanAfter=this.clock+.08;
+  const windows=new Map();
+  for(const e of edges){
+   if(e[0]<=0)continue;
+   const prior=windows.get(e[0]);
+   if(!prior||e[2]-e[1]>prior[2]-prior[1])windows.set(e[0],e);
+  }
+  const previous=this.knownWindows;
+  this.knownWindows=windows;
+  if(!previous||this.clock<.5||this.clock<(this.visitAfter||0))return;
+  const s=this.s,w=this.right-this.left,h=this.bottom-this.top;
+  let target=null,score=0;
+  for(const [id,e] of windows){
+   const [,left,right,y]=e,old=previous.get(id),span=right-left;
+   if(span<95*s||y<this.top+100*s||y>this.bottom-20)continue;
+   if(old&&Math.max(Math.abs(left-old[1])/w,Math.abs(right-old[2])/w,Math.abs(y-old[3])/h)<.25)continue;
+   if(span>score){target=e;score=span}
+  }
+  if(!target||this.special||this.toyMotion||this.alert||this.fetchAt||f.actions.length||
+     active?.alert||active?.crop||active?.visit||active?.pursuit||active?.onEdge||active?.trip||
+     (active&&!['rest','walk','gesture'].includes(active.kind)))return;
+  this.visitAfter=this.clock+3;
+  if(Math.random()>=this.traits.curiosity)return;
+  this.visitAfter=this.clock+24;
+  const [,l,r,top]=target,y=top-6*s;
+  const dir=this.x<(l+r)/2?1:-1;
+  const x=dir>0?l+.19*(r-l):r-.19*(r-l);
+  const along=clamp(x+dir*rand(95,200)*s,l,r);
+  const visit={visit:true,edge:target};
+  this.clear();
+  this.queue.push({...visit,kind:'listen',duration:.39,target:Math.atan2(x-this.x,(y-this.y)/.375)});
+  this.queue.push({...visit,kind:'walk',x,y,jog:true,pursuit:true,speed:370*s});
+  this.queue.push({...visit,kind:'walk',x:along,y});
+  const clip=choose(['pawLeft','pawRight','pawBoth','stretch']);
+  this.queue.push({...visit,kind:'gesture',clip,duration:this.api.CatClips.clips[clip].duration});
+  this.queue.push({...visit,kind:'rest',duration:rand(1.2,3)});
+ }
+ investigate(x,y){
+  if(!(x>=this.left&&x<this.right&&y>=this.top&&y<this.bottom))return;
+  this.recentIcons=(this.recentIcons||[]).filter(icon=>this.clock<icon.until);
+  if(this.recentIcons.some(icon=>dist(icon,{x,y})<32))return;
+  this.recentIcons.push({x,y,until:this.clock+rand(45,75)});
+  // First show the association with a double tap, then vary each visit.
+  const choices=['tap','sniff','pounce','nap','peek'].filter(v=>v!==this.lastReaction);
+  const reaction=this.lastReaction?choose(choices):'tap';
+  this.lastReaction=reaction;
+  const s=this.s,rig=this.api.CatRig,clips=this.api.CatClips.clips;
+  const pose=reaction==='tap'?clips.pawBoth.pose(.4,0):clips.idle.pose(0,0);
+  // Solve the standing point from the actual projected contact pose.
+  const dir=x<(this.left+this.right)/2?-1:1;
+  const yaw=dir*(y>this.bottom-100?1.06:y<this.top+100?2.12:Math.PI/2);
+  pose.root.yaw=yaw;
+  const b=rig.solve(pose),l=rig.project(b.legFL.toe),r=rig.project(b.legFR.toe);
+  const tx=clamp(x-(reaction==='nap'?0:(l.x+r.x)*s/2),this.left+35*s,this.right-35*s);
+  const ty=clamp(y-(reaction==='nap'?0:(l.y+r.y)*s/2),this.top+65*s,this.bottom-11*s);
+  const duration={tap:1.75,sniff:1.96,pounce:1.66,nap:rand(5.5,8),peek:1.08}[reaction];
+  this.clear();
+  const alert={x,y,reaction};
+  this.queue.push({kind:'listen',alert,duration:.47,target:Math.atan2(tx-this.x,(ty-this.y)/.375)});
+  this.queue.push({kind:'walk',alert,x:tx,y:ty,jog:true,pursuit:true,speed:390*s});
+  this.queue.push({kind:'notify',alert,duration,yawGoal:yaw});
+  this.leaveIcon(alert,tx,ty);
+ }
+ leaveIcon(icon,x,y){
+  const s=this.s,dx=icon.x<(this.left+this.right)/2?1:-1,dy=icon.y<(this.top+this.bottom)/2?1:-1;
+  const goal={x:this.limitX(x+dx*rand(140,240)*s),y:this.limitY(y+dy*rand(105,165)*s)};
+  if(icon.reaction==='peek'){
+   const px=x+dx*62*s,py=y+dy*49*s;
+   this.queue.push({kind:'walk',leaving:icon,x:this.limitX(px),y:this.limitY(py)});
+   this.queue.push({kind:'peek',leaving:true,icon,duration:.93});
+  }
+  this.queue.push({kind:'walk',leaving:icon,jog:true,pursuit:true,speed:175*s,...goal});
+ }
+ reactToIcon(a,p,clip){
+  const time=a.time-.32;
+  this.yaw=a.yaw+wrap(a.yawGoal-a.yaw)*ease(a.time/.32);
+  if(time<0)return p;
+  const style=a.alert.reaction;
+  if(style==='pounce')return shadowPose(p,time);
+  if(style==='nap'){
+   const left=a.duration-a.time;
+   if(time<1.12)return clip('lieDown',time/1.12);
+   if(left<1.4)return clip('wake',1-left/1.4);
+   return clip('sleep',((time-1.12)/3.6)%1);
+  }
+  if(style==='tap'){
+   const cycle=time/.67,phase=cycle%1;
+   if(cycle<2)return this.api.CatPose.lerp(p,clip('pawBoth',phase),ease(Math.min(phase,1-phase)/.17));
+  }else{
+   const weight=ease(time/.3)*ease((a.duration-a.time)/.31);
+   const sniff=style==='sniff'?Math.sin(14*time):0;
+   p.chest.y-=weight*6;p.head.y-=weight*(13+2*sniff);
+   p.head.pitch+=weight*(.57+.08*sniff);p.head.z+=weight*(6+sniff);
+   p.tail.lift+=weight*.3;
+  }
   return p;
  }
  input(f){
   this.sample(f);
+  if(f.operating||f.actions.some(k=>['grab','toss','yarn','release'].includes(k))){
+   // Leave the raw samples intact for throwing and approach detection.
+   this.locateAfter=f.time;
+   if(this.special==='chase'||this.special==='bite'){
+    this.special=null;this.clear();this.wait(.35);
+   }
+  }
   for(const key of f.actions){
+   if(key.startsWith('popup:')){
+    this.startle(key.split(':').slice(1).map(Number));continue;
+   }
+   if(key==='cancelBlink'){
+    this.alert=null;
+    const icon=this.active?.alert||this.queue[0]?.alert;
+   if(icon||this.active?.kind==='peek'||this.active?.leaving){
+    const target=icon||this.active.icon||this.active.leaving;
+    this.clear();this.leaveIcon({...target,reaction:'leave'},this.x,this.y);
+   }
+    continue;
+   }
+   if(key.startsWith('blink:')){
+    const [,x,y]=key.split(':');this.alert={x:+x,y:+y,until:f.time+5500};continue;
+   }
+   if(key==='shadow'&&!this.special&&!this.toyMotion?.held){
+    if(this.active?.kind==='jump'||this.active?.crop||this.active?.kind==='retrieve'){
+     this.shadow();
+    }else{this.clear();this.shadow()}
+    continue;
+   }
    if(key==='yarn'&&this.visible){this.grabToy(f);continue}
    if(key==='grab'){
     this.clear();this.grip={x:this.x-f.x,y:this.y-f.y};this.trace=this.trace.slice(-1);
@@ -230,6 +472,7 @@ class Roam extends Stroll{
     this.special='roll';
     this.block=this.clock+1;
     if(this.rotation>.06||Math.hypot(this.v.x,this.v.y)>55){
+     this.memoryEvent|=64;
      // The threshold counter resets per round. Recent intensity survives it,
      // and decays in real time even when rendering is briefly delayed.
      this.tossWeight=Math.min(8,1+this.recentWeight(f.time));
@@ -247,17 +490,25 @@ class Roam extends Stroll{
     if(key==='sleep')this.nap();else this.clip(key);
    }
   }
+  const icon=this.active?.alert||this.queue[0]?.alert;
+  if(icon&&dist(f,icon)<75*this.s){
+   this.clear();this.leaveIcon({...icon,reaction:'leave'},this.x,this.y);
+  }
   if(this.special||this.toyMotion?.held||this.active?.crop||this.queue[0]?.kind==='retrieve'||this.active?.kind==='retrieve')return;
-  if(this.clock>this.block&&shaking(this.trace,f.time)){
+  if(this.clock>this.block&&shaking(this.trace,f.time,this.locateAfter)){
    this.clear();this.special='chase';this.chaseAt=this.clock;
    this.side=f.x<(this.left+this.right)/2?-1:1;
    return;
+  }
+  if(this.alert&&this.active?.kind!=='jump'&&this.active?.kind!=='escape'&&!this.toyMotion){
+   if(this.alert.until>=f.time&&dist(f,this.alert)>=75*this.s)this.investigate(this.alert.x,this.alert.y);
+   this.alert=null;
   }
   if(this.clock>=this.avoid||this.clock<=this.block||this.active?.kind==='jump')return;
   const speed=this.approach(f);
   if(this.active?.kind==='escape'){
    // An accelerating pointer can turn an ongoing jog into a sprint.
-   if(speed>0)this.pace(this.active,speed);
+   if(speed>0&&!this.active.fromWindow)this.pace(this.active,speed);
   }else if(speed>0)this.escape(f,speed);
  }
  recentWeight(now){
@@ -294,7 +545,7 @@ class Roam extends Stroll{
   // Prefer paths away from the mouse. At a wall, try both tangents before
   // considering an inward route, keeping the whole stride on the monitor.
   const bearing=Math.atan2(this.y-f.y,this.x-f.x)+rand(-.55,.55);
-  const heat=clamp(this.recentWeight(f.time)/5.5,0,1);
+  const heat=clamp(this.recentWeight(f.time)/5.5-.16*this.bond,0,1);
   const a={kind:'escape',heat,roll:Math.random(),chance:.14+.72*heat,
    variation:rand(.9,1.1),range:rand(.84,1.2),peak:0,
    velocity:0,travel:0,room:Infinity};
@@ -314,13 +565,37 @@ class Roam extends Stroll{
   const angle=Math.atan2(a.dx,a.dy/.375)-this.yaw;
   a.turn=Math.atan2(Math.sin(angle),Math.cos(angle));
   a.windup=a.fast?.055+.025*Math.abs(a.turn):.075+.045*Math.abs(a.turn);
+  // Decide once per successful cursor evasion, independent of frame rate.
+  if(this.chatter&&this.clock<this.avoid&&this.clock>=(this.voiceAfter||0)){
+   const chance=Math.random();
+   if(chance<.18)a.cry={elapsed:0};
+   else if(chance<.30)a.callAfter=true;
+  }
   this.clear();this.queue.push(a);
+ }
+ runningCry(a,p,dt,clip){
+  if(!a?.cry||!this.chatter)return false;
+  const c=a.cry;
+  c.elapsed+=dt;
+  const u=c.elapsed/.72;
+  if(u>=1)return false;
+  // Keep the foot cycle, torso and direction intact, even during a glance.
+  const face=clip('meow',u);
+  p.mouth.open=face.mouth.open;
+  p.head.pitch+=face.head.pitch*.55;
+  p.head.y+=face.mouth.open*2.7;
+  p.fx.meow=face.fx.meow;p.fx.loud=face.fx.loud;
+  if(!c.sent&&u>=.12){
+   c.sent=true;this.voiceAfter=this.clock+8;return true;
+  }
+  return false;
  }
  runAway(a,dt,idle,clip){
   a.time+=dt;
   const turn=ease(a.time/a.windup),s=this.s;
   this.yaw=a.yaw+a.turn*turn;
   if(turn<1){
+   idle.root.extension=0;
    const p=this.api.CatPose.lerp(a.start,idle,turn);
    const crouch=Math.sin(Math.PI*turn);
    p.chest.y-=5*crouch;p.pelvis.y-=4*crouch;p.head.y-=5*crouch;
@@ -331,7 +606,8 @@ class Roam extends Stroll{
   const thrust=(a.sprint?6400:a.fast?3700:850)*s;
   // Allow for travel during this frame as well as the stopping distance.
   const half=brake*dt/2;
-  const safe=Math.sqrt(Math.max(0,half*half+2*brake*remaining-2*half*a.velocity))-half;
+  const exitSpeed=a.fromWindow?0:Math.min(62*s,a.speed);
+  const safe=Math.sqrt(Math.max(0,exitSpeed**2+half*half+2*brake*remaining-2*half*a.velocity))-half;
   const next=clamp(safe,0,Math.min(a.speed,a.velocity+thrust*dt));
   const step=Math.min(remaining,(a.velocity+next)*dt/2);
   a.velocity=next;a.travel+=step;
@@ -339,7 +615,7 @@ class Roam extends Stroll{
   // Lengthen the stride as speed rises so the gallop remains readable.
   const stride=74+Math.max(0,next/s-325)*.11;
   this.step+=step/(stride*s);
-  const weight=ease(Math.min(next/(90*s),remaining/(10*s)));
+  const weight=ease(next/(90*s));
   const pose=this.api.CatPose.lerp(idle,clip('run',this.step%1),weight);
   const gallop=ease((next/s-330)/570);
   const stretch=gallop*ease((pose.legFL.z-pose.legBL.z-12)/57);
@@ -350,8 +626,69 @@ class Roam extends Stroll{
   for(const name of ['legFL','legFR','legBL','legBR']){
    pose[name].z+=(name[3]==='F'?13:-13)*stretch;
   }
-  if(remaining-step<.01){this.active=null;this.block=this.clock+rand(.12,.32);this.wait(rand(.6,1.7))}
+  if(remaining-step<.01){
+   this.active=null;this.block=this.clock+.12;
+   if(a.fromWindow)return pose;
+   this.queue.push({kind:'coast',cry:a.cry,angle:Math.atan2(a.dy,a.dx),heat:a.heat,
+    speed:next/s,again:a.fast&&Math.random()<.22+.58*a.heat,duration:rand(2.15,2.85)});
+   if(a.callAfter&&this.chatter){
+    this.queue.push({kind:'gesture',clip:'meow',avoidCall:true,duration:this.api.CatClips.clips.meow.duration});
+   }
+  }
   return pose;
+ }
+ coast(a,f,dt,idle,clip){
+  const t=a.time,s=this.s;
+  if(a.bend===undefined){
+   // Prefer a new path with room to walk, including near corners.
+   let best=-Infinity;
+   for(const bend of [.49,-.49,1,-1,1.55,-1.55,2.2,-2.2,Math.PI]){
+    const x=Math.cos(a.angle+bend),y=Math.sin(a.angle+bend);
+    const room=Math.hypot(this.limitX(this.x+x*220*s)-this.x,this.limitY(this.y+y*220*s)-this.y);
+    const score=room/s-26*Math.abs(bend)+.15*((this.x-f.x)*x+(this.y-f.y)*y)/s;
+    if(score>best){a.bend=bend;best=score}
+   }
+   a.side=Math.sign(wrap(Math.atan2(f.x-this.x,(f.y-this.y)/.375)-a.yaw))||1;
+   a.nearWall=dist(this,point(this.limitX(this.x+Math.cos(a.angle)*48*s),this.limitY(this.y+Math.sin(a.angle)*48*s)))<45*s;
+  }
+  if(t<.78&&dist(this,f)<195*s)a.again=true;
+  const look=ease(t/.32)*(1-ease((t-.47)/.41));
+  const angle=a.angle+a.bend*ease((t-(a.nearWall?0:.92))/(a.nearWall?.48:1.1));
+  const forward=Math.atan2(Math.cos(angle),Math.sin(angle)/.375);
+  this.yaw+=wrap(forward-this.yaw)*Math.min(1,dt*11);
+  const burst=a.again?ease((t-.67)/.33)*(1-ease((t-1.08)/.65)):0;
+  const speed=(a.speed+(65-a.speed)*ease(t/.3)-44*look+burst*(160+90*a.heat)*this.traits.pace)
+    *ease((a.duration-t)/.55);
+  const x=this.limitX(this.x+Math.cos(angle)*speed*dt*s),y=this.limitY(this.y+Math.sin(angle)*speed*dt*s);
+  const d=dist(this,{x,y})/s;this.x=x;this.y=y;
+  this.step+=d/(40+34*burst);
+  const gait=this.api.CatPose.lerp(clip('walk',this.step%1),clip('run',this.step%1),burst);
+  let p=this.api.CatPose.lerp(idle,gait,ease(d/dt/50));
+  if(t<.19){p.root.extension=0;p=this.api.CatPose.lerp(a.start,p,ease(t/.19))}
+  const target=wrap(Math.atan2(f.x-x,(f.y-y)/.375)-this.yaw);
+  const turn=Math.abs(target)>2.35?a.side*Math.abs(target):target;
+  a.glance=(a.glance||0)+(clamp(turn,-1.35,1.35)-(a.glance||0))*(1-Math.exp(-dt/.065));
+  p.head.yaw+=a.glance*look;p.head.roll+=.15*a.side*look;
+  p.eyes.lookX=a.side*look;p.tail.lift-=.4*look;
+  return p;
+ }
+ attention(f,dt,a,p){
+  const ball=this.visible?this.play.ball.center():null;
+  const target=ball&&(this.toyMotion||dist(this,ball)<dist(this,f))?ball:f;
+  const d=dist(this,target)/this.s;
+  const asleep=a.kind==='nap'&&a.clip==='sleep';
+  const weight=ease((this.traits.radius+50*this.bond-d)/110);
+  const yaw=wrap(Math.atan2(target.x-this.x,(target.y-this.y)/.375)-this.yaw);
+  const goal=asleep?0:clamp(yaw,-.72,.72)*weight;
+  this.gaze+=(goal-this.gaze)*(1-Math.exp(-dt/.06));
+  this.nod+=(this.gaze-this.nod)*(1-Math.exp(-dt/.15));
+  p.eyes.lookX+=this.gaze;p.head.yaw+=this.nod;
+  p.earL.splay+=.34*this.gaze;p.earR.splay-=.34*this.gaze;
+  if(asleep){
+   const moved=this.trace.some(v=>v.t>=f.time-250&&dist(v,f)>7);
+   this.ear=(this.ear||0)+((moved?weight:0)-(this.ear||0))*(1-Math.exp(-dt/.12));
+   p.earL.pitch+=.53*this.ear;p.eyes.open+=.22*this.ear;
+  }
  }
  move(x,y,speed,dt){
   const dx=x-this.x,dy=y-this.y,d=Math.hypot(dx,dy),k=Math.min(1,speed*dt/Math.max(.01,d));
@@ -394,33 +731,49 @@ class Roam extends Stroll{
   const m=rig.project(mouth);
   this.x=f.x-m.x*this.s;this.y=f.y-m.y*this.s;
  }
+ ballFrame(result){
+  result.ball=this.visible?this.play.ball.b:null;
+  result.ballOpacity=this.visible?clamp(1-(this.now-(this.touch??this.now))/this.timeout,0,1):0;
+  return result;
+ }
  advance(f,dt){
+  this.memoryEvent=0;
+  this.traits=looks[f.personality]||looks[0];this.bond=clamp((f.bond||0)/20,-1,1);
   this.now=f.time;this.timeout=(f.unused||300)*1000;this.chatter=f.chatter;
+  if(!this.chatter){
+   if(this.active?.avoidCall)this.active=null;
+   if(this.active?.cry||this.active?.callAfter){this.active.cry=null;this.active.callAfter=false}
+   if(this.queue.some(q=>q.avoidCall))this.queue=this.queue.filter(q=>!q.avoidCall);
+  }
   this.input(f);
   this.moveToy(f,dt);
+  // Expire even in the middle of a long nap. A held toy is still in contact.
+  if(this.visible&&f.time-this.touch>=this.timeout&&!this.toyMotion?.held){
+   this.visible=false;this.playAgain=false;this.toyMotion=null;this.findAfter=this.clock+20;
+   if(this.active?.kind==='bat'||this.queue[0]?.kind==='bat')this.clear();
+  }
   if(this.fetchAt&&!this.special&&this.active?.kind!=='jump')this.fetch();
   const edges=f.edges||[],ball=this.play.ball,b=ball.b,s=this.s;
+  this.noticeWindow(edges,f);
   const clip=(name,u)=>this.api.CatClips.clips[name].pose(u,0);
-  if(this.exiting){
-   const {dir,x,t}=this.exiting;
-   const elapsed=(f.time-t)/1000;
-   ball.carry(x+dir*elapsed*720,b.z,dt);
-   if(elapsed>1.8||b.x<this.left-120||b.x>this.right+120){
-    this.visible=false;this.exiting=null;
-   }
-  }
   if(!this.special&&!this.active)this.start(edges);
   const a=this.active;
   if(!this.special&&['gesture','walk','rest','jump'].includes(a.kind)){
    const result=super.advance(f,dt);
-   if(!this.visible)result.ball=null;
+   if(a.kind==='rest'||a.kind==='walk'&&!a.alert&&!a.leaving)this.attention(f,dt,a,result.pose);
+   if((a.leaving||a.alert)&&dist(this,a.leaving||a.alert)<120*s)result.state='passIcon';
+   if(a.kind==='jump'){
+    const watch=ease(a.time/.22)*(1-ease((a.time-.39)/.25));
+    result.pose.head.pitch+=clamp((a.y-a.oy)/120+.19,-.45,.22)*watch;
+   }
+
    if(a.crop)result.crop=true;
-   if(a.clip==='meow'&&!a.called&&a.time>.25){result.voice=true;a.called=true}
-   return result;
+   if(a.clip==='meow'&&!a.called&&a.time>.25){result.voice=true;a.called=true;this.voiceAfter=this.clock+8}
+   return this.ballFrame(result);
   }
   this.clock+=dt;
   let state=this.special||a.kind,p=clip('idle',this.clock%4/4),hit=false;
-  if(!this.exiting&&!this.toyMotion&&state!=='pull'&&state!=='retrieve')ball.step(dt,false);
+  if(!this.toyMotion&&state!=='pull'&&state!=='retrieve')ball.step(dt,false);
   if(state==='escape'){
    state='run';p=this.runAway(a,dt,p,clip);
   }else if(state==='drag'){
@@ -452,10 +805,48 @@ class Roam extends Stroll{
   }else{
    a.time+=dt;
    const u=clamp(a.time/a.duration,0,1);
-   if(state==='retrieve'){
+   if(state==='startle'){
+    p.root.extension=0;
+    const lift=Math.sin(Math.PI*u);
+    p=this.api.CatPose.lerp(a.start,p,ease(u/.62));
+    p.head.y+=lift*9;p.chest.y+=lift*5;p.tail.lift+=lift*.58;
+    p.earL.splay+=lift*.55;p.earR.splay+=lift*.55;
+    p.eyes.open=1;p.legFL.y+=lift*6;p.legFR.y+=lift*6;
+   }else if(state==='listen'){
+    p=this.api.CatPose.lerp(a.start,p,ease(u/.53));
+    const turn=wrap(a.target-a.yaw);
+    this.yaw=a.yaw+turn*ease((u-.22)/.78);
+    p.head.yaw+=clamp(turn,-.78,.78)*Math.sin(Math.PI*u);
+    p.earL.pitch+=.67*Math.sin(Math.PI*ease(u));
+    p.earR.pitch+=.52*Math.sin(Math.PI*ease((u-.1)/.9));
+    p.head.y+=5*Math.sin(Math.PI*u);
+   }else if(state==='notify'){
+    p=this.reactToIcon(a,p,clip);
+   }else if(state==='peek'){
+    const target=Math.atan2(a.icon.x-this.x,(a.icon.y-this.y)/.375);
+    const look=ease(u/.35)*(1-ease((u-.59)/.41));
+    p.head.yaw+=clamp(wrap(target-this.yaw),-1.42,1.42)*look;
+    p.head.roll+=.17*look;p.earL.pitch+=.4*look;
+   }else if(state==='coast'){
+    p=this.coast(a,f,dt,p,clip);state=a.again&&a.time>.78&&a.time<1.6?'run':'walk';
+   }else if(state==='shadow'){
+    p=shadowPose(p,a.time);
+    if(a.time<.14)p=this.api.CatPose.lerp(a.start,p,ease(a.time/.14));
+   }else if(state==='lost'){
+    const t=a.time,watch=ease(t/.3)*(1-ease((t-.61)/.36));
+    const target=a.exit;
+    this.yaw=a.yaw+wrap(Math.atan2(target.x-a.ox,(target.y-a.oy)/.375)-a.yaw)*ease(t/.42);
+    p.head.pitch+=.28*watch;
+    p.head.yaw+=clamp(wrap(Math.atan2(f.x-this.x,(f.y-this.y)/.375)-this.yaw),-1.15,1.15)*ease((t-.66)/.33)*(1-ease((t-1.27)/.34));
+    const groom=ease((t-1.4)/.32)*(1-ease((t-2.23)/.32));
+    p.legFL.y+=25*groom;p.legFL.z+=11*groom;p.legFL.curl=.8*groom;
+    p.head.pitch+=.62*groom;p.head.y-=groom*(13+2*Math.sin(17*t));p.head.x+=7*groom;
+    p.eyes.open*=1-.84*groom;
+   }else if(state==='retrieve'||state==='pull'){
     p=this.retrieve(a,u,dt,clip);
    }else if(state==='nap'){
     state=a.clip;p=clip(state,state==='sleep'?(a.time/3.6)%1:u);
+    if(state==='sleep')this.attention(f,dt,a,p);
    }else if(state==='hunt'){
     const dir=f.x>this.x?1:-1;
     const d=this.move(this.limitX(f.x-dir*46*s),this.limitY(f.y+6*s),185*s,dt);
@@ -463,31 +854,34 @@ class Roam extends Stroll{
     if(d<7&&dist(this,f)<62*s){
      this.yaw=dir*Math.PI/2;this.clip(paw());this.active=null;
     }
-   }else if(state==='pull'){
-    const k=ease((u-.24)/.76);
-    this.yaw=a.yaw+Math.atan2(Math.sin(a.dir*Math.PI/2-a.yaw),Math.cos(a.dir*Math.PI/2-a.yaw))*ease(u/.22);
-    this.x=a.ox-a.dir*a.reach*k;
-    p=clip('pawBoth',.4*ease(u/.22)+.04*Math.sin(10*u));
-    const bx=a.x+a.dir*((b.r+6)*(1-ease(u/.24))-a.reach*k);
-    ball.carry(bx,b.z,dt);ball.step(dt,true);this.touch=f.time;
-    b.vx=b.vz=0;
-    if(u===1){b.vx=-a.dir*rand(35,105);this.queue.unshift({kind:'rest',duration:.35});}
    }else if(state==='bat'){
     this.yaw=a.yaw+Math.atan2(Math.sin(a.dir*Math.PI/2-a.yaw),Math.cos(a.dir*Math.PI/2-a.yaw))*ease(u/.27);
     state=a.clip;p=clip(state,u);
     if(!a.hit&&u>=.4){
      a.hit=true;
-     if(dist(this,ball.center())<70*s){
+     const bones=this.api.CatRig.solve(Object.assign({},p,{root:{...p.root,yaw:this.yaw}}));
+     const contact=['legFL','legFR'].some(name=>{
+      const toe=this.api.CatRig.project(bones[name].toe);
+      return dist({x:this.x+toe.x*s,y:this.y+toe.y*s},ball.center())<=b.r+10*s;
+     });
+     if(contact){
       this.touch=f.time;hit=true;
-      if(a.out)this.exiting={dir:a.dir,x:b.x,t:f.time};
-      else {ball.push(a.dir*rand(150,335),rand(-100,100),rand(35,90));if(Math.random()<.54)this.playAgain=true}
+      if(a.out){
+       const gap=a.dir>0?this.right-b.x:b.x-this.left;
+       this.toyMotion={cat:true,vx:a.dir*(gap+b.r+20)*1.48,vy:0};
+       this.playAgain=false;
+      }else{
+       ball.push(a.dir*rand(150,335),rand(-100,100),rand(35,90));
+       if(Math.random()<.54)this.playAgain=true;
+      }
      }else this.playAgain=true;
     }
    }
    if(u===1)this.active=null;
   }
+  const voice=!this.special&&(a?.kind==='coast'||a?.kind==='escape'&&a.travel>0)&&this.runningCry(a,p,dt,clip);
   p.root.yaw=this.yaw;this.pose=p;
-  return {x:this.x,y:this.y,pose:p,state,crop:state==='retrieve',scale:s,orange:f.orange,hit,ball:this.visible?b:null,area:this.play.area};
+  return this.ballFrame({x:this.x,y:this.y,pose:p,state,crop:state==='retrieve'||state==='pull',scale:s,orange:f.orange,hit,voice,area:this.play.area});
  }
 }
 module.exports=Roam;

@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("1.8.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.6.0")]
 
 namespace CatCursorDesktop
 {
@@ -257,6 +257,7 @@ namespace CatCursorDesktop
         private const int WM_LBUTTONDOWN = 0x0201;
         private const int WM_RBUTTONDOWN = 0x0204;
         private const int WM_MBUTTONDOWN = 0x0207;
+        private long locateBlockedUntil;
         private const int WM_MOUSEWHEEL = 0x020A;
         private const int WM_MOUSEHWHEEL = 0x020E;
         private const int WM_KEYDOWN = 0x0100;
@@ -377,7 +378,10 @@ namespace CatCursorDesktop
                 return;
             }
             _web.Smooth=FrameInterval<.010;
-            if(_web.Present(_surface,_overlay,_desktop,_webAlpha) && _engineStatus!="动画引擎：网页原版")
+            bool shown=_web.Present(_surface,_overlay,_desktop,_webAlpha);
+            if(shown)ledges.WatchY=_web.LineY;
+            if(shown&&play==3&&!dragging)_overlay.Draggable(_web.State!="notify"&&_web.State!="passIcon"&&_web.State!="peek");
+            if(shown && _engineStatus!="动画引擎：网页原版")
                 {
                     _engineStatus="动画引擎：网页原版";
                     if(dashboard!=null&&dashboard.Visible)dashboard.RefreshPage();
@@ -515,6 +519,9 @@ namespace CatCursorDesktop
                 {
                     roam=RoamEnabled(k==null?null:k.GetValue("Roam"));
                     if (k == null) return;
+                    notifyFlash=object.Equals(k.GetValue("TaskbarBlink"),1);
+                    personality=Math.Max(0,Math.Min(2,k.GetValue("RoamPersonality") as int? ?? 0));
+                    bond=Math.Max(-20,Math.Min(20,k.GetValue("RoamBond") as int? ?? 0));
                     chatter=object.Equals(k.GetValue("RoamMeow"),1);
                     unusedSeconds=Math.Max(1,Math.Min(86400,k.GetValue("RoamUnused") as int? ?? 300));
                     automatic=!object.Equals(k.GetValue("YarnAuto"),0);
@@ -548,6 +555,9 @@ namespace CatCursorDesktop
                     k.SetValue("Roam",roam?1:0);
                     k.SetValue("RoamMeow",chatter?1:0);
                     k.SetValue("RoamUnused",unusedSeconds);
+                    k.SetValue("TaskbarBlink",notifyFlash?1:0);
+                    k.SetValue("RoamPersonality",personality);
+                    k.SetValue("RoamBond",bond);
                     k.SetValue("YarnAuto",automatic?1:0);
                     k.SetValue("YarnIdleSeconds",idleSeconds);
                     k.SetValue("SoundOn",soundOn?1:0);
@@ -903,7 +913,10 @@ namespace CatCursorDesktop
                 }
                 if(msg==0x0200&&_web!=null&&play!=2)
                     _web.Sample(Marshal.ReadInt32(lParam)-_desktop.X,Marshal.ReadInt32(lParam,4)-_desktop.Y,Marshal.ReadInt32(lParam,16));
-                if(play==3)return CallNextHookEx(_mouseHook,nCode,wParam,lParam);
+                if(play==3){
+                    if(msg!=0x0200)locateBlockedUntil=clock.ElapsedMilliseconds+220;
+                    return CallNextHookEx(_mouseHook,nCode,wParam,lParam);
+                }
                 if(msg==WM_LBUTTONDOWN) WebAction((Control.ModifierKeys & Keys.Control)!=0?"right":"left");
                 else if(msg==0x0202) WebAction("release");
                 else if(msg==WM_RBUTTONDOWN) WebAction("right");
@@ -1056,7 +1069,10 @@ namespace CatCursorDesktop
             }
 
             if(_web!=null){
-                _web.Send(play==2?AutoClock(now):now,play>=2?play:(int)_follow,cur,_catX,_catY,_desktop,_scale,_coat=="orange",play,playArea,play==3?unusedSeconds+","+(chatter?1:0)+"|"+ledges.Data:play==2?playSpots+"|"+ledges.Data:playSpots);
+                bool operating=play==3&&(clock.ElapsedMilliseconds<locateBlockedUntil||Control.MouseButtons!=MouseButtons.None);
+                if(play==3){var popup=ledges.TakePopup();if(popup!=null)_web.Event(popup);}
+                if(play==3&&notifyFlash){var flash=blink.Take();if(flash!=null)_web.Event(flash);}
+                _web.Send(play==2?AutoClock(now):now,play>=2?play:(int)_follow,cur,_catX,_catY,_desktop,_scale,_coat=="orange",play,playArea,play==3?unusedSeconds+","+(chatter?1:0)+","+personality+","+bond+","+(operating?1:0)+"|"+ledges.Data:play==2?playSpots+"|"+ledges.Data:playSpots);
             }
             if(nativeWeb){
                 _pendingAction=null;_scrollTriggered=false;_wheelDistance=0;
