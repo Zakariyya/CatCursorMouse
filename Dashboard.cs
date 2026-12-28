@@ -37,7 +37,7 @@ namespace CatCursorDesktop {
      new Act("滚动","roll","跟随模式下滚动鼠标滚轮。","持续滚动会延长翻滚，停下后收尾。"),
      new Act("伸懒腰","stretch","自由活动时偶尔自己伸展。","跟随时按住左键拖动也会伸展。"),
      new Act("加载转圈","loading","点击这个动作主动表演。","适合观察猫咪原地转圈的姿势。"),
-     new Act("呼噜转圈","purr360","跟随时轻轻来回晃动鼠标。","自由活动时也可能自己转圈。"),
+     new Act("呼噜转圈","purr360","跟随时轻轻来回晃动鼠标。","自由活动时，越亲近越常主动转圈。"),
      new Act("眩晕倒地","spinFall","跟随时用力来回晃动鼠标。","自由活动时咬住指针后停下也会触发。"),
      new Act("睡觉","sleep","空闲时可能趴下睡觉。","自由活动时通常睡 45～120 秒，互动可打断。"),
      new Act("睡醒伸展","wake","自由活动自然醒来时伸展约 2.8 秒。","也可以单独点选，观察醒来时的动作。"),
@@ -240,7 +240,7 @@ namespace CatCursorDesktop {
     };
     VisibleChanged+=(s,e)=>{if(!Visible)Dismiss();};
     Deactivate+=(s,e)=>Dismiss();
-    app=owner;Text="Cat Cursor   ·   桌面猫咪   v1.10.2";Icon=app.CreateTrayIcon(true);
+    app=owner;Text="Cat Cursor   ·   桌面猫咪   v1.10.4";Icon=app.CreateTrayIcon(true);
     AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
     FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;DoubleBuffered=true;
     BackColor=paper;
@@ -302,7 +302,7 @@ namespace CatCursorDesktop {
     Image cat=art[app._coat=="orange"?1:0];
     if(cat!=null)g.DrawImage(cat,R(460,0,260,130));
     TextRenderer.DrawText(g,"桌面猫咪",title,R(28,22,300,49),ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
-    TextRenderer.DrawText(g,"Cat Cursor    /    v1.10.2",normal,R(31,72,320,30),muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
+    TextRenderer.DrawText(g,"Cat Cursor    /    v1.10.4",normal,R(31,72,320,30),muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
     using(var pen=new Pen(Color.FromArgb(232,229,221))){
      for(int i=0;i<5;i++)if(page!=2||i==0||i==4)g.DrawLine(pen,Px(32),Px(192+i*78),Px(712),Px(192+i*78));
     }

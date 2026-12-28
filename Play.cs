@@ -101,7 +101,6 @@ namespace CatCursorDesktop {
   }
   readonly Stopwatch clock=Stopwatch.StartNew();
   readonly MediaGuard media=new MediaGuard();
-  readonly EventWaitHandle openPanel=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\CatCursorDesktopPanel");
   long activity,guardAt,checkPanel;
   const int DefaultIdleSeconds=300;
   int idleSeconds=DefaultIdleSeconds;
@@ -251,7 +250,6 @@ namespace CatCursorDesktop {
    }
   }
   void EndExtras(){
-   openPanel.Dispose();
    if(dashboard!=null)dashboard.Dispose();
    EndPlay();if(toy!=null)toy.Dispose();
    if(audio!=null)audio.Dispose();

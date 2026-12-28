@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("1.10.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.10.4.0")]
 
 namespace CatCursorDesktop
 {
@@ -48,20 +48,91 @@ namespace CatCursorDesktop
 
         private const uint PM_REMOVE = 1;
         private const uint WM_QUIT = 0x0012;
+        [StructLayout(LayoutKind.Sequential)]
+        struct Owner { public IntPtr ProcessId, ThreadId; }
+        [DllImport("ntdll.dll")]
+        static extern int NtQueryMutant(Microsoft.Win32.SafeHandles.SafeWaitHandle handle,
+            int informationClass, out Owner owner, int size, out int returned);
+        [DllImport("user32.dll")]
+        static extern bool PostThreadMessage(uint thread, uint message, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern bool AllowSetForegroundWindow(int pid);
+
+        static bool Acquire(System.Threading.Mutex mutex,int timeout)
+        {
+            try { return mutex.WaitOne(timeout); }
+            catch(System.Threading.AbandonedMutexException) { return true; }
+        }
+
+        // The UI thread owns the mutex. The cursor watchdog uses the same EXE
+        // but never owns it. Query MutantOwnerInformation instead of scanning names.
+        static bool ReadOwner(out Owner owner)
+        {
+            int size;
+            return NtQueryMutant(_mutex.SafeWaitHandle,1,out owner,IntPtr.Size*2,out size)==0
+                && size==IntPtr.Size*2 && owner.ProcessId!=IntPtr.Zero && owner.ThreadId!=IntPtr.Zero;
+        }
+        static bool StartInstance()
+        {
+            using(var gate=new System.Threading.Mutex(false,@"Local\CatCursorDesktopLaunch"))
+            {
+                if(!Acquire(gate,15000))throw new TimeoutException("其他版本正在启动，请稍后重试。");
+                try
+                {
+                    if(Acquire(_mutex,0))return true;
+                    var timer=Stopwatch.StartNew();
+                    while(timer.ElapsedMilliseconds<10000)
+                    {
+                        try
+                        {
+                            Owner owner,check;
+                            if(!ReadOwner(out owner))break;
+                            using(var app=Process.GetProcessById(owner.ProcessId.ToInt32()))
+                            {
+                                var assembly=System.Reflection.AssemblyName.GetAssemblyName(app.MainModule.FileName);
+                                if(!assembly.Name.StartsWith("CatCursor",StringComparison.OrdinalIgnoreCase))break;
+                                if(app.HasExited||!ReadOwner(out check)||!owner.Equals(check))continue;
+                                if(assembly.Version>=typeof(Program).Assembly.GetName().Version)
+                                {
+                                    AllowSetForegroundWindow(app.Id);
+                                    if(!Handoff.Trial)Panel.Set();
+                                    return false;
+                                }
+                                // WM_QUIT runs the original cleanup, including cursor restoration.
+                                if(PostThreadMessage((uint)owner.ThreadId.ToInt64(),WM_QUIT,IntPtr.Zero,IntPtr.Zero))
+                                {
+                                    if(Acquire(_mutex,10000))return true;
+                                    throw new TimeoutException("旧版尚未退出，请关闭旧版后重试。");
+                                }
+                            }
+                        }
+                        catch(ArgumentException) { /* owner exited during inspection */ }
+                        catch(InvalidOperationException) { }
+                        catch(System.ComponentModel.Win32Exception e) { Trace.WriteLine(e);break; }
+                        catch(EntryPointNotFoundException) { break; }
+                        if(Acquire(_mutex,80))return true;
+                    }
+                    if(Acquire(_mutex,100))return true;
+                    // Unknown owner or restricted access. Never force-close a process.
+                    if(!Handoff.Trial)Panel.Set();
+                    return false;
+                }
+                finally { gate.ReleaseMutex(); }
+            }
+        }
+        internal static System.Threading.EventWaitHandle Panel;
         [STAThread]
         static void Main(string[] args)
         {
             if(args.Length>0&&args[0]=="--cursor-guard"){CursorWatch.Run(args);return;}
             if(Handoff.Begin(args))return;
-            bool created;
-            _mutex = new System.Threading.Mutex(true, "Local\\CatCursorDesktopSingleton", out created);
-            if (!created)
-            {
-                try{using(var h=System.Threading.EventWaitHandle.OpenExisting(@"Local\CatCursorDesktopPanel"))h.Set();}catch(System.Threading.WaitHandleCannotBeOpenedException){}
-                return;
-            }
-
             try { SetProcessDPIAware(); } catch { }
+            MSG pending;
+            PeekMessage(out pending,IntPtr.Zero,0,0,0);
+            Panel=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,@"Local\CatCursorDesktopPanel");
+            _mutex=new System.Threading.Mutex(false,@"Local\CatCursorDesktopSingleton");
+            if(!StartInstance()){_mutex.Dispose();Panel.Dispose();return;}
+
             try { timeBeginPeriod(1); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -94,6 +165,7 @@ namespace CatCursorDesktop
                 try { timeEndPeriod(1); } catch { }
                 _mutex.ReleaseMutex();
                 _mutex.Dispose();
+                Panel.Dispose();
             }
             Handoff.Finish();
         }
@@ -364,7 +436,7 @@ namespace CatCursorDesktop
         public void PumpWeb(){
             if(clock.ElapsedMilliseconds>=checkPanel){
                 checkPanel=clock.ElapsedMilliseconds+150;
-                if(openPanel.WaitOne(0))OpenPanel();
+                if(Program.Panel.WaitOne(0))OpenPanel();
                 TickUpdates();
             }
             if(!Running||_web==null)return;

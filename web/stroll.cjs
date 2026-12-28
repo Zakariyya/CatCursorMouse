@@ -224,7 +224,7 @@ class Stroll {
    state=a.clip;
    const move=clip(state,u);
    const weight=ease(Math.min(t,a.duration-t)/Math.min(.18,a.duration*.18));
-   const rotate=state==='purr360'?2*Math.PI*ease(u):move.root.yaw*weight;
+   const rotate=state==='purr360'?(a.turn||1)*2*Math.PI*ease(u):move.root.yaw*weight;
    this.yaw=a.yaw+rotate;
    pose=CatPose.lerp(pose,move,weight);
    if(state.startsWith('paw')&&!a.hit&&u>=.4){a.hit=true;hit=true}

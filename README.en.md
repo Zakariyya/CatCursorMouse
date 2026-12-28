@@ -56,6 +56,7 @@ There are **50 previews** across everyday actions (12), pointer interactions (12
 - 声音与玩耍 → 所有猫咪音效 controls all cat sounds. Detecting media or sound from another app also silences the cat.
 - 跟随模式 · 空闲后自行玩耍 lets the cat play or wander when the mouse is idle. Move the pointer and it comes back. The idle-play sound switch covers just that time.
 - Occasional meows (偶尔喵叫) and notifications (新消息提醒) start disabled.
+- Launching the same version again opens the existing panel, even across System and Standalone. Starting a newer build (v1.10.4 or later) closes the older running copy first. Opening an older build keeps the newer one running.
 - Right-click the tray cat and choose 退出 to quit and restore the cursor.
 
 </details>
@@ -64,7 +65,7 @@ There are **50 previews** across everyday actions (12), pointer interactions (12
 <summary><strong>🧵 Why did the yarn brighten again? And a couple more details</strong></summary>
 
 - Set a 120-second timeout and a distant ball will be half opaque after one minute. It brightens as the cat approaches and fades as it walks away. Only contact restarts the timer. The default is 300 seconds.
-- Gentle, Active and Aloof influence curiosity. A valid ball throw adds one bond point. Tossing the cat subtracts one. The local score ranges from −20 to 20. 重置亲近度 clears only that score.
+- Gentle, Active and Aloof influence curiosity. A valid ball throw adds one bond point. Tossing the cat subtracts one. The local score ranges from −20 to 20. 重置亲近度 clears only that score. A higher bond makes spontaneous purring spins more frequent in free roam.
 - When a normal window pops up over the cat, it has a 10% chance of fleeing in a random direction. If a ledge disappears, it stops and picks another route.
 
 </details>

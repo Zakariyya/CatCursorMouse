@@ -1,4 +1,4 @@
-# CatCursorMouse v1.10.2 · Technical guide
+# CatCursorMouse v1.10.4 · Technical guide
 
 > **Nonprofit project · For personal study and research only**
 >
@@ -7,6 +7,10 @@
 > This independent, unofficial Windows project takes Cat cursor as its reference and uses animation, controller logic, yarn code and sounds extracted directly from its published JavaScript. Redistribution permission has not been confirmed. Please support the creator by visiting the site and exploring the [frame-by-frame animation sheet](https://cat-cursor-xi.vercel.app/#sheet).
 
 [English home](../README.en.md) · [中文技术文档](TECHNICAL.md) · [Update protocol in Chinese](UPDATE-v1.8.0.md)
+
+## Single instance
+
+Launching the same version again opens the existing panel, even across System and Standalone. Starting a newer build (v1.10.4 or later) closes the older running copy first. Opening an older build keeps the newer one running. The launch mutex serializes contenders. The singleton owner is identified by its UI thread and assembly version. WM_QUIT requests normal cleanup before ownership changes. If ownership cannot be verified, the launcher signals the panel without terminating any process.
 
 ## Desktop rendering
 
@@ -27,6 +31,8 @@ Each cycle requires 5–10 valid cat throws within 45 seconds. The counter reset
 The cat turns and crouches, accelerates and advances its gait by distance. Faster strides stretch the spine and lower the head and tail. Remaining distance governs braking. It glances back before another burst or a walk. With occasional meows enabled and the cooldown clear, one draw selects a running meow (18%), a meow after stopping (12%) or silence (70%). Random meows are separated by at least eight seconds. Popup escapes skip this draw. Sound.cs and Play.cs suppress all cat audio when other sound or media playback is detected. The autoplay sound switch covers idle play in follow mode only.
 
 Valid ball throws add one bond point and throwing the cat subtracts one. The local score is clamped to [−20,20] and affects attention range, toy seeking and sprint odds. Resetting bond clears only that score.
+
+When free roam selects a small gesture, the spin chance rises linearly from 3.3% at −20 through 18.3% at 0 to 33.3% at +20. Spins have an 18-second cooldown after completion, turn either way and finish with a slow blink.
 
 ## Yarn
 
@@ -59,15 +65,15 @@ Use x64 Windows, .NET Framework 4.8, 64-bit PowerShell 7 and Node.js 22.14.0. Ex
 ```powershell
 npm install --prefix web --no-save --no-package-lock @napi-rs/canvas@0.1.100
 if ($LASTEXITCODE) { throw 'npm install failed' }
-foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196','1100','1102') {
+foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196','1100','1102','1103') {
     node "tools/test$id.cjs"
     if ($LASTEXITCODE) { throw "test$id failed" }
 }
 $work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-pwsh -NoProfile -File tools/slim1102/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
+pwsh -NoProfile -File tools/slim1104/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
 ```
 
-[Packaging notes](../tools/slim1102/README.md) list dependencies. System needs the hash-matched original app.js and WebView2 SDK or a verified v1.6.2 System engine cache. These inputs are absent from this repository. Run the EXE with `--verify-package` for offline checks without installing system hooks. Exit code 0 indicates success. Submitted frames do not measure displayed FPS. Test real notifications, playback and monitor changes separately.
+[Packaging notes](../tools/slim1104/README.md) list dependencies. System needs the hash-matched original app.js and WebView2 SDK or a verified v1.6.2 System engine cache. These inputs are absent from this repository. Run the EXE with `--verify-package` for offline checks without installing system hooks. Exit code 0 indicates success. Submitted frames do not measure displayed FPS. Test real notifications, playback and monitor changes separately.
 
 ## Updates and sources
 

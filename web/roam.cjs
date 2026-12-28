@@ -237,6 +237,22 @@ class Roam extends Stroll{
   this.queue.push({kind:'walk',x,y,jog:true,pursuit:true,speed:rand(175,305)});
   this.queue.push({kind:'bat',dir,out,duration:.52,clip:out?'pawBoth':paw()});
  }
+ idleGesture(){
+  // Roll once per opportunity, using the current score even after a reset.
+  if(this.clock >= (this.purrAfter||0) && Math.random()<(11+9*this.bond)/60){
+   this.clip('purr360');
+   const spin=this.queue.at(-1);
+   spin.turn=choose([-1,1]);
+   this.purrAfter=this.clock+spin.duration+18;
+   this.wait(rand(1.1,6.8));
+   this.queue.at(-1).slowBlink=true;
+   return;
+  }
+  if(!this.gestures?.length)this.gestures=['paw','stretch'];
+  const name=this.gestures.splice(Math.floor(Math.random()*this.gestures.length),1)[0];
+  this.clip(name==='paw'?paw():name);
+  this.wait(rand(.38,6.8));
+ }
  plan(edges){
   if(this.toyMotion){this.wait(.4);return}
   if(this.playAgain&&this.visible){this.playAgain=false;this.playBall();return}
@@ -259,12 +275,7 @@ class Roam extends Stroll{
    super.plan(edges);
    this.queue.pop();
   }else if(p<.68)this.depart();
-  else if(p<.91){
-   // A small shuffled bag keeps occasional gestures varied over long sessions.
-   if(!this.gestures?.length)this.gestures=['paw','stretch','purr360'];
-   const index=Math.floor(Math.random()*this.gestures.length);
-   const name=this.gestures.splice(index,1)[0];this.clip(name==='paw'?paw():name);
-  }
+  else if(p<.91)return this.idleGesture();
   else this.queue.push({kind:'walk',x:this.limitX(rand(this.left,this.right)),y:this.limitY(rand(this.top,this.bottom)),jog:true});
   this.wait(rand(.38,6.8));
  }
@@ -865,6 +876,11 @@ class Roam extends Stroll{
   if(!this.special&&['gesture','walk','rest','jump'].includes(a.kind)){
    const result=super.advance(f,dt);
    if(a.kind==='rest'||a.kind==='walk'&&!a.alert&&!a.leaving)this.attention(f,dt,a,result.pose);
+   if(a.slowBlink){
+    const blink=ease((a.time-.13)/.28)*ease((1-a.time)/.42);
+    result.pose.eyes.open*=1-.96*blink;
+    result.pose.head.pitch+=.075*blink;
+   }
    if((a.leaving||a.alert)&&dist(this,a.leaving||a.alert)<120*s)result.state='passIcon';
    if(a.kind==='jump'){
     const watch=ease(a.time/.22)*(1-ease((a.time-.39)/.25));
