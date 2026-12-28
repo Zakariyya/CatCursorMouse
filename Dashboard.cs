@@ -86,7 +86,7 @@ namespace CatCursorDesktop {
     },
     new[]{
      new Act("竖耳听声","listen/stretch","发现值得探索的新窗口或任务栏提醒时。","耳朵先动，接着抬头转向目标。"),
-     new Act("拍消息图标","tap/pawBoth","开启新消息提醒后，首次响应会拍两下图标。","只观察可见任务栏的闪烁或橙色变化，不点击。","任务栏和托盘共用 60 秒间隔，持续橙色可再次提醒。"),
+     new Act("拍消息图标","tap/pawBoth","开启新消息提醒后，首次响应会拍两下图标。","只观察可见任务栏的闪烁或橙色变化，不点击。","各图标独立计时，闪烁优先，持续亮起每 5 分钟提醒一次。"),
      new Act("图标打盹","nap/sleep","新消息提醒时，偶尔会趴在图标上打个短盹。","包含趴下与醒来共约 5.5～8 秒，鼠标靠近会让开。"),
      new Act("扑闪光","pounce/pawBoth","新消息提醒时，可能把闪烁的图标当作影子。","抬起前身看准图标，双爪扑下，然后离开。"),
      new Act("低头嗅探","sniff/stretch","新消息提醒时，可能凑近图标闻两下。","鼻尖轻轻起伏，尾巴抬起，随后走开。"),
@@ -240,7 +240,7 @@ namespace CatCursorDesktop {
     };
     VisibleChanged+=(s,e)=>{if(!Visible)Dismiss();};
     Deactivate+=(s,e)=>Dismiss();
-    app=owner;Text="Cat Cursor   ·   桌面猫咪   v1.10.4";Icon=app.CreateTrayIcon(true);
+    app=owner;Text="Cat Cursor   ·   桌面猫咪   v1.10.5";Icon=app.CreateTrayIcon(true);
     AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
     FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;DoubleBuffered=true;
     BackColor=paper;
@@ -277,10 +277,16 @@ namespace CatCursorDesktop {
      if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-6,-5));
     }
    }
-   void ButtonAt(string name,int x,int y,int w,Action action,bool selected=false,bool enabled=true,bool nav=false){
+   void ButtonAt(string name,int x,int y,int w,Action action,bool selected=false,bool enabled=true,bool nav=false,bool localToggle=false){
     var b=new Tile{Text=name,Bounds=R(x,y,w,38),Tint=selected?(nav?ink:honey):nav?paper:Color.White,
      Font=nav?bold:normal,ForeColor=selected&&nav?Color.White:ink,Cursor=Cursors.Hand,Enabled=enabled,FlatStyle=FlatStyle.Flat};
-    b.Click+=(s,e)=>{action();if(!IsDisposed&&Visible)RefreshPage();};Controls.Add(b);
+    b.Click+=(s,e)=>{
+     action();
+     if(IsDisposed||!Visible)return;
+     if(!localToggle){RefreshPage();return;}
+     selected=!selected;b.Text=selected?"已开启":"已关闭";b.Tint=selected?honey:Color.White;b.Invalidate();
+    };
+    Controls.Add(b);
    }
    void LabelAt(string text,int x,int y,int w,Font font,Color color){
     Controls.Add(new Label{Text=text,Font=font,ForeColor=color,TextAlign=ContentAlignment.MiddleLeft,Bounds=R(x,y,w,30),BackColor=Color.Transparent});
@@ -302,7 +308,7 @@ namespace CatCursorDesktop {
     Image cat=art[app._coat=="orange"?1:0];
     if(cat!=null)g.DrawImage(cat,R(460,0,260,130));
     TextRenderer.DrawText(g,"桌面猫咪",title,R(28,22,300,49),ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
-    TextRenderer.DrawText(g,"Cat Cursor    /    v1.10.4",normal,R(31,72,320,30),muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
+    TextRenderer.DrawText(g,"Cat Cursor    /    v1.10.5",normal,R(31,72,320,30),muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
     using(var pen=new Pen(Color.FromArgb(232,229,221))){
      for(int i=0;i<5;i++)if(page!=2||i==0||i==4)g.DrawLine(pen,Px(32),Px(192+i*78),Px(712),Px(192+i*78));
     }
@@ -352,9 +358,9 @@ namespace CatCursorDesktop {
      ActionPage();
     }else if(page==4){
      Row(0,"偶尔喵叫",app.roam?"自由活动时偶尔出声，也可能在逃跑时叫":"在「外观与模式」选择自由活动后生效");
-     ButtonAt(app.chatter?"已开启":"已关闭",612,209,100,()=>{app.chatter=!app.chatter;app.SaveSettings();},app.chatter,app.soundOn);
+     ButtonAt(app.chatter?"已开启":"已关闭",612,209,100,()=>{app.chatter=!app.chatter;app.SaveSettings();},app.chatter,app.soundOn,localToggle:true);
      Row(1,"新消息提醒","识别可见图标闪烁或变橙，只拍不点击");
-     ButtonAt(app.notifyFlash?"已开启":"已关闭",612,287,100,app.ToggleFlash,app.notifyFlash,app.roam);
+     ButtonAt(app.notifyFlash?"已开启":"已关闭",612,287,100,app.ToggleFlash,app.notifyFlash,app.roam,localToggle:true);
      Row(2,"毛球渐隐时间","靠近时变清晰，碰球重计时，到时消失");
      var timeout=new NumericUpDown{Minimum=1,Maximum=86400,Value=app.unusedSeconds,Bounds=R(494,371,126,30),AccessibleName="毛球闲置秒数"};
      timeout.ValueChanged+=(s,e)=>{app.unusedSeconds=(int)timeout.Value;app.SaveSettings();};

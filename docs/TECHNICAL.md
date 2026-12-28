@@ -1,4 +1,4 @@
-# CatCursorMouse v1.10.4 · 技术说明
+# CatCursorMouse v1.10.5 · 技术说明
 
 > **非盈利 · 仅供个人学习与研究**
 >
@@ -56,7 +56,7 @@ web/stroll.cjs 在离地前 85 毫秒开始水平加速，后爪固定在起跳�
 
 ## 消息、性格与声音
 
-ShellSpots.cs 每约 160 毫秒比较活动屏可见任务栏的颜色变化。第一次拍两下，之后在五种互动中避免连续重复。全局间隔至少 60 秒。橙色背景配亮色底边的持续提醒可以再次触发。图标被遮挡或任务栏自动隐藏时可能漏报，其他动画也可能误报。鼠标接近时小猫让开。
+ShellSpots.cs 每约 160 毫秒比较活动屏可见任务栏的颜色变化。第一次拍两下，之后在五种互动中避免连续重复。每个图标独立间隔一分钟。新闪动优先，多个图标依次互动，持续亮着的图标五分钟后才会再次提醒。按屏幕位置匹配图标，允许 12 像素偏差。闪动排队最多保留一分钟，持续高亮先等 800 毫秒，给新闪动留出识别时间。图标被遮挡或任务栏自动隐藏时可能漏报，其他动画也可能误报。鼠标接近时小猫让开。
 
 性格影响探索抽签，温和、活泼、高冷分别为 55%、85%、30%，成功后冷却 24 秒。有效抛球和甩猫分别将本机亲近度加一和减一，限制在 −20 到 20 之间。重置只清除分数。亲近度影响注意距离、找球意愿与飞奔概率。
 
@@ -73,15 +73,15 @@ ShellSpots.cs 每约 160 毫秒比较活动屏可见任务栏的颜色变化。�
 ```powershell
 npm install --prefix web --no-save --no-package-lock @napi-rs/canvas@0.1.100
 if ($LASTEXITCODE) { throw 'npm install failed' }
-foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196','1100','1102','1103') {
+foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196','1100','1102','1103','1105') {
     node "tools/test$id.cjs"
     if ($LASTEXITCODE) { throw "test$id failed" }
 }
 $work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-pwsh -NoProfile -File tools/slim1104/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
+pwsh -NoProfile -File tools/slim1105/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
 ```
 
-[单文件构建](../tools/slim1104/README.md)列出两版依赖。System 需要匹配哈希的原版 app.js 和 WebView2 SDK，或已验证的 v1.6.2 System 引擎缓存，仓库未附带这些输入。对生成的 EXE 传入 `--verify-package`，退出码 0 表示离线自检通过。自检不安装系统钩子，提交帧率不代表屏幕实际显示帧率。真实通知、媒体应用和多屏切换仍需实机验证。
+[单文件构建](../tools/slim1105/README.md)列出两版依赖。System 需要匹配哈希的原版 app.js 和 WebView2 SDK，或已验证的 v1.6.2 System 引擎缓存，仓库未附带这些输入。对生成的 EXE 传入 `--verify-package`，退出码 0 表示离线自检通过。自检不安装系统钩子，提交帧率不代表屏幕实际显示帧率。真实通知、媒体应用和多屏切换仍需实机验证。
 
 ## 来源与记录
 

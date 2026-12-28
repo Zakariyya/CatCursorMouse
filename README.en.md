@@ -38,7 +38,7 @@ Try throwing the ball off the screen yourself. If the cat decides to fetch it, w
 
 **Leave a small gap between two windows.** The cat sometimes walks along the top edge. When it jumps across, the front paws land first. The back feet tuck in, the body rebounds and the next step follows.
 
-**Give that glowing taskbar icon a moment.** Turn on 自由活动 → 新消息提醒. The cat may prick up its ears, run over and tap twice. Sometimes it wanders off. Sometimes it curls up for a nap right there. Both sides of the taskbar share a one-minute cooldown.
+**Give that glowing taskbar icon a moment.** Turn on 自由活动 → 新消息提醒. The cat may prick up its ears, run over and tap twice. Sometimes it wanders off. Sometimes it curls up for a nap right there. Each icon has its own one-minute cooldown. New flashes take priority. The cat visits visible targets in turn and waits five minutes before revisiting a steadily lit icon.
 
 <a id="play"></a>
 

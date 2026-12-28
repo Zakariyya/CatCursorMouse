@@ -19,10 +19,10 @@ namespace CatCursorDesktop {
   [DllImport("user32.dll")]static extern bool GetCursorPos(out Point pt);
   Timer timer;
   int generation,busy;
-  string pending;
-  public string Take(){return Interlocked.Exchange(ref pending,null);}
+  readonly Queue<string> pending=new Queue<string>();
+  public string Take(){lock(pending)return pending.Count==0?null:pending.Dequeue();}
   public void Stop(){
-   lock(this){generation++;if(timer!=null)timer.Dispose();timer=null;pending=null;}
+   lock(pending){generation++;if(timer!=null)timer.Dispose();timer=null;pending.Clear();}
   }
   public void Start(Rectangle area,Rectangle desktop){
    Stop();
@@ -42,9 +42,14 @@ namespace CatCursorDesktop {
        Point cursor;GetCursorPos(out cursor);
        using(var image=new Bitmap(bar.Width,bar.Height)){
         using(var g=Graphics.FromImage(image))g.CopyFromScreen(bar.Location,Point.Empty,bar.Size);
-        var target=detector.Sample(image,bar,cursor,clock.ElapsedMilliseconds);
-        if(target.HasValue&&GetAncestor(WindowFromPoint(target.Value),2)==h){
-         lock(this)if(token==generation)pending="blink:"+(target.Value.X-desktop.X)+":"+(target.Value.Y-desktop.Y);
+        RECT tray;
+        var zone=GetWindowRect(FindWindowEx(h,IntPtr.Zero,"TrayNotifyWnd",null),out tray)
+         ?Rectangle.FromLTRB(tray.left,tray.top,tray.right,tray.bottom):Rectangle.Empty;
+        foreach(var hit in detector.Sample(image,bar,cursor,clock.ElapsedMilliseconds,zone)){
+         var target=hit.Pos;
+         if(GetAncestor(WindowFromPoint(target),2)!=h)continue;
+         lock(pending)if(token==generation&&pending.Count<32)
+          pending.Enqueue("blink:"+(target.X-desktop.X)+":"+(target.Y-desktop.Y)+(hit.Steady?":steady":""));
         }
        }
        return;
@@ -55,71 +60,123 @@ namespace CatCursorDesktop {
    },null,0,160);
   }
   internal sealed class Detector {
+   const int Step=6;
+   internal struct Hit {public Point Pos;public bool Steady;}
    sealed class Cell {
-    public Color[] basis=new Color[18];
-    public int count,warm;
-    public long last;
+    public int[] offsets,basis;
+    public Point pos;
+    public int count,warm,threshold;
+    public long last,repeat;
     public bool away;
    }
+   readonly List<Hit> hits=new List<Hit>();
    Cell[] cells;
-   Rectangle bounds;
-   long quiet,lastSample;
-   static bool Amber(Color c){
-    return c.R-c.B>=24&&c.R-c.G>=9&&c.G>=c.B-6;
-   }
-   // A lit task button can already be present when monitoring begins.
-   // Require amber padding and an accent stripe, not just an orange icon.
-   static bool Lit(Bitmap image,bool wide,int mid,int side){
-    int a=Math.Max(1,side/12),b=side-1;
-    var top=image.GetPixel(wide?mid:a,wide?a:mid);
-    var edge=image.GetPixel(wide?mid:b,wide?b:mid);
-    var fill=image.GetPixel(wide?mid:side-1-a,wide?side-1-a:mid);
-    return Amber(top)&&Amber(fill)&&Amber(edge)&&edge.R>=top.R+24&&edge.R-edge.B>=70;
-   }
-   public Point? Sample(Bitmap image,Rectangle bar,Point cursor,long now){
-    if(now<quiet)return null;
-    bool wide=bar.Width>bar.Height;
-    int length=wide?bar.Width:bar.Height,side=wide?bar.Height:bar.Width;
-    const int step=9;
-    if(bounds!=bar||now-lastSample>650){cells=null;bounds=bar;}
-    lastSample=now;
-    if(cells==null)cells=new Cell[length/step];
-    int first=-1,last=-1,changed=0,amberStart=-1,amberEnd=-1,run=0;
+   int[] pixels;
+   Rectangle bounds,zone;
+   [DllImport("ucrtbase.dll",CallingConvention=CallingConvention.Cdecl)]
+   static extern int memcmp(IntPtr data,[In] int[] previous,UIntPtr bytes);
+   long lastSample,recheck;
+   Point lastCursor;
+   int side;
+   bool wide;
+   int Index(int x,int y){return wide?y*bounds.Width+x:x*bounds.Width+y;}
+   void Layout(Rectangle bar,Rectangle tray){
+    bounds=bar;zone=tray;wide=bar.Width>bar.Height;recheck=0;
+    side=Math.Min(bar.Width,bar.Height);
+    int length=Math.Max(bar.Width,bar.Height);
+    pixels=new int[bar.Width*bar.Height];
+    cells=new Cell[length/Step];
     for(int i=0;i<cells.Length;i++){
-     int mid=i*step+4;
-     var point=new Point(bar.X+(wide?mid:side/2),bar.Y+(wide?side/2:mid));
-     if(Math.Abs(point.X-cursor.X)<40&&Math.Abs(point.Y-cursor.Y)<40){cells[i]=null;run=0;continue;}
-     var c=cells[i];
-     bool reset=c==null||now-c.last>1600;
-     if(reset)c=cells[i]=new Cell{last=now};
-     int different=0,warm=0;
-     for(int j=0;j<18;j++){
-      int x=mid+3*(j%3-1),y=side*(5+6*(j/3))/40;
-      var color=image.GetPixel(wide?x:y,wide?y:x);
-      if(reset)c.basis[j]=color;
-      var b=c.basis[j];
-      // Look for a new warm background, including translucent amber on
-      // dark themes. An unchanged orange logo contributes no votes.
-      if(color.R-color.B>=24&&color.R-color.G>=9&&color.G>=color.B-6&&
-         color.R-color.B-(b.R-b.B)>=20)warm++;
-      if(Math.Max(Math.Abs(color.R-b.R),Math.Max(Math.Abs(color.G-b.G),Math.Abs(color.B-b.B)))>=23)different++;
+     int mid=i*Step+Step/2;
+     var pt=new Point(bar.X+(wide?mid:side/2),bar.Y+(wide?side/2:mid));
+     // Prefer the shell's notification bounds. Some taskbars expose no child HWND.
+     bool small=tray.IsEmpty?mid>=length*.78:tray.Contains(pt);
+     int rows=small?Math.Min(24,side/2):6;
+     var offsets=new int[3*rows];
+     for(int j=0;j<rows;j++){
+      int y=small?side/2-rows+2*j:side*(5+6*j)/40;
+      for(int k=0;k<3;k++)offsets[3*j+k]=Index(mid+2*k-2,y);
      }
-     if(different>=5)changed++;
-     c.warm=warm>=8||Lit(image,wide,mid,side)?c.warm+1:0;
-     run=c.warm>=2?run+1:0;
-     if(run>=3&&run>amberEnd-amberStart+1){amberStart=i-run+1;amberEnd=i;}
-     if((!c.away&&different>=5)||(c.away&&different<=1)){
+     cells[i]=new Cell{pos=pt,threshold=small?2:5,offsets=offsets,basis=new int[offsets.Length],last=-10000};
+    }
+   }
+   static int Red(int c){return (c>>16)&255;}
+   static int Tint(int c){return Red(c)-(c&255);}
+   static bool Amber(int c){
+    int g=(c>>8)&255;
+    return Tint(c)>=24&&Red(c)-g>=9&&g>=(c&255)-6;
+   }
+   bool Lit(int mid){
+    int margin=Math.Max(1,side/12);
+    int edge=pixels[Index(mid,side-1)],top=pixels[Index(mid,margin)];
+    return Tint(edge)>=70&&Red(edge)>=Red(top)+24&&Amber(edge)&&Amber(top)&&Amber(pixels[Index(mid,side-1-margin)]);
+   }
+   // Collapse adjacent changed cells, keeping separated icons independent.
+   void Collect(int start,int end,bool steady,long now){
+    if(start<0||end-start>(steady?24:25)||steady&&end-start<4)return;
+    if(steady){
+     for(int j=start;j<end;j++)if(cells[j].repeat>now){
+      recheck=Math.Min(recheck,cells[j].repeat);return;
+     }
+     recheck=Math.Min(recheck,now+2000);
+    }
+    int pos=(start+end)*Step/2;
+    hits.Add(new Hit{Pos=new Point(bounds.X+(wide?pos:side/2),bounds.Y+(wide?side/2:pos)),Steady=steady});
+    for(int j=start;j<end;j++){
+     if(steady)cells[j].repeat=now+2000;
+     else cells[j].count=0;
+    }
+   }
+   public List<Hit> Sample(Bitmap image,Rectangle bar,Point cursor,long now,Rectangle tray=default(Rectangle)){
+    hits.Clear();
+    if(bounds!=bar||tray!=zone||cells==null)Layout(bar,tray);
+    var vicinity=bar;vicinity.Inflate(40,40);
+    if(!vicinity.Contains(cursor))cursor=new Point(int.MinValue/2,int.MinValue/2);
+    bool gap=now-lastSample>650;lastSample=now;
+    var map=image.LockBits(new Rectangle(Point.Empty,bar.Size),System.Drawing.Imaging.ImageLockMode.ReadOnly,
+     System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+    try{
+     if(map.Stride==bar.Width*4){
+      // An unchanged taskbar needs no rescan until a timed transition is due.
+      if(!gap&&now<recheck&&cursor==lastCursor&&memcmp(map.Scan0,pixels,(UIntPtr)(pixels.Length*4))==0)return hits;
+      Marshal.Copy(map.Scan0,pixels,0,pixels.Length);
+     }
+     else for(int y=0;y<bar.Height;y++)Marshal.Copy(IntPtr.Add(map.Scan0,y*map.Stride),pixels,y*bar.Width,bar.Width);
+    }finally{image.UnlockBits(map);}
+    lastCursor=cursor;recheck=long.MaxValue;
+    int flashing=-1,lit=-1,changed=0;
+    for(int i=0;i<cells.Length;i++){
+     var c=cells[i];
+     bool near=Math.Abs(c.pos.X-cursor.X)<40&&Math.Abs(c.pos.Y-cursor.Y)<40;
+     bool reset=gap||near||c.last<0||((c.away||c.count>0)&&now-c.last>1600);
+     if(reset){c.count=c.warm=0;c.away=false;c.last=near?-10000:now;}
+     int different=0,warm=0;
+     for(int j=0;j<c.offsets.Length;j++){
+      int color=pixels[c.offsets[j]];
+      if(reset){c.basis[j]=color;continue;}
+      int b=c.basis[j];
+      if(color==b)continue;
+      if(Amber(color)&&Tint(color)-Tint(b)>=20)warm++;
+      if(Math.Abs(Red(color)-Red(b))>=23||Math.Abs((color&255)-(b&255))>=23||
+       Math.Abs(((color>>8)&255)-((b>>8)&255))>=23)different++;
+     }
+     bool away=different>=c.threshold;
+     if(away)changed++;
+     if(!c.away&&away||c.away&&different<=(c.threshold==2?0:1)){
       c.away=!c.away;c.last=now;c.count++;
      }
-     if(c.count>=3){if(first<0)first=i;last=i;}
+     c.warm=!near&&(warm>=c.offsets.Length*4/9||Lit(i*Step+Step/2))?c.warm+1:0;
+     if(c.warm==1)recheck=now;
+     if(c.away||c.count>0)recheck=Math.Min(recheck,c.last+1601);
+     if(c.count>=3){if(flashing<0)flashing=i;}
+     else if(flashing>=0){Collect(flashing,i,false,now);flashing=-1;}
+     if(c.warm>=2){if(lit<0)lit=i;}
+     else if(lit>=0){Collect(lit,i,true,now);lit=-1;}
     }
-    // Ignore theme changes, desktop transitions and distant simultaneous changes.
-    if(first<0&&amberEnd-amberStart>=2){first=amberStart;last=amberEnd;}
-    if(changed>18||last-first>16){cells=null;return null;}
-    if(first<0)return null;
-    int pos=(first+last+1)*step/2;
-    quiet=now+60000;cells=null;
-    return new Point(bar.X+(wide?pos:side/2),bar.Y+(wide?side/2:pos));
+    Collect(flashing,cells.Length,false,now);
+    Collect(lit,cells.Length,true,now);
+    if(changed>Math.Max(27,cells.Length/4)){cells=null;hits.Clear();}
+    return hits;
    }
   }
  }

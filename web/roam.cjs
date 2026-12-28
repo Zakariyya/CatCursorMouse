@@ -188,6 +188,7 @@ class Roam extends Stroll{
   this.queue=[];this.trace=[];this.block=0;this.avoid=0;this.tosses=[];this.threshold=Math.floor(rand(5,11));
   this.tossWeight=0;this.lastToss=f.time;
   this.traits=looks[0];this.bond=0;this.gaze=0;this.nod=0;this.nextShadow=12;
+  this.alerts=[];this.visits=[];
   this.depart();this.nextVoice=this.delay();this.nextHunt=this.delay();
  }
  limitX(x){return clamp(x,this.left+49*this.s,this.right-49*this.s)}
@@ -422,7 +423,7 @@ class Roam extends Stroll{
   const goal=choose(candidates);
   if(goal.length<2)return;
   const dx=(goal.x-this.x)/goal.length,dy=(goal.y-this.y)/goal.length;
-  this.clear();this.alert=null;this.playAgain=false;
+  this.clear();this.playAgain=false;
   this.visitAfter=this.clock+12;
   this.queue.push({kind:'startle',duration:.20});
   this.queue.push({kind:'escape',fromWindow:id,dx,dy,turn:wrap(Math.atan2(dx,dy/.375)-this.yaw),
@@ -455,7 +456,7 @@ class Roam extends Stroll{
    if(old&&Math.max(Math.abs(left-old[1])/w,Math.abs(right-old[2])/w,Math.abs(y-old[3])/h)<.25)continue;
    if(span>score){target=e;score=span}
   }
-  if(!target||this.special||this.toyMotion||this.alert||this.fetchAt||f.actions.length||
+  if(!target||this.special||this.toyMotion||this.alerts.length||this.fetchAt||f.actions.length||
      active?.alert||active?.crop||active?.visit||active?.pursuit||active?.onEdge||
      (active&&!['rest','walk','gesture'].includes(active.kind)))return;
   this.visitAfter=this.clock+3;
@@ -474,10 +475,36 @@ class Roam extends Stroll{
   this.queue.push({...visit,kind:'gesture',clip,duration:this.api.CatClips.clips[clip].duration});
   this.queue.push({...visit,kind:'rest',duration:rand(1.2,3)});
  }
- investigate(x,y){
+ queueIcon(key){
+  const [,px,py,kind]=key.split(':'),x=+px,y=+py,steady=kind==='steady';
   if(!(x>=this.left&&x<this.right&&y>=this.top&&y<this.bottom))return;
-  if(this.clock<(this.nextIcon||0)&&this.now<(this.nextIconTime||0))return;
-  this.nextIcon=this.clock+60;this.nextIconTime=this.now+60000;
+  const near=p=>Math.hypot(p.x-x,p.y-y)<=12;
+  const age=p=>Math.max(this.now-p.time,1000*(this.clock-p.clock));
+  this.visits=this.visits.filter(p=>age(p)<300000);
+  if(this.visits.some(p=>near(p)&&age(p)<(steady?300000:60000)))return;
+  const pending=this.alerts.find(near);
+  if(pending&&!pending.steady)return;
+  // Give an alternating icon time to complete three transitions before
+  // acting on a solid background. Refreshing a lit icon never delays it.
+  const item={x,y,steady,ready:steady?(pending?.ready??this.now+800):this.now,
+   until:this.now+(steady?4400:60000)};
+  if(pending)Object.assign(pending,item);
+  else this.alerts.push(item);
+ }
+ nextVisit(f){
+  if(!this.alerts.length)return;
+  this.alerts=this.alerts.filter(p=>p.until>=f.time);
+  const a=this.active||this.queue[0];
+  if(a?.alert||a?.leaving||a?.kind==='jump'||a?.kind==='escape'||this.toyMotion)return;
+  const ready=p=>p.ready<=f.time&&dist(f,p)>=75*this.s;
+  let i=this.alerts.findIndex(p=>!p.steady&&ready(p));
+  if(i<0)i=this.alerts.findIndex(ready);
+  if(i<0)return;
+  const [{x,y}]=this.alerts.splice(i,1);
+  this.visits.push({x,y,time:f.time,clock:this.clock});
+  this.investigate(x,y);
+ }
+ investigate(x,y){
   // First show the association with a double tap, then vary each visit.
   const choices=['tap','sniff','pounce','nap','peek'].filter(v=>v!==this.lastReaction);
   const reaction=this.lastReaction?choose(choices):'tap';
@@ -547,7 +574,7 @@ class Roam extends Stroll{
     this.startle(key.split(':').slice(1).map(Number));continue;
    }
    if(key==='cancelBlink'){
-    this.alert=null;
+    this.alerts.length=0;
     const icon=this.active?.alert||this.queue[0]?.alert;
    if(icon||this.active?.kind==='peek'||this.active?.leaving){
     const target=icon||this.active.icon||this.active.leaving;
@@ -555,9 +582,7 @@ class Roam extends Stroll{
    }
     continue;
    }
-   if(key.startsWith('blink:')){
-    const [,x,y]=key.split(':');this.alert={x:+x,y:+y,until:f.time+5500};continue;
-   }
+   if(key.startsWith('blink:')){this.queueIcon(key);continue}
    if(key==='shadow'&&!this.special&&!this.toyMotion?.held){
     if(this.active?.kind==='jump'||this.active?.crop||this.active?.kind==='retrieve'){
      this.shadow();
@@ -601,10 +626,7 @@ class Roam extends Stroll{
    this.side=f.x<(this.left+this.right)/2?-1:1;
    return;
   }
-  if(this.alert&&this.active?.kind!=='jump'&&this.active?.kind!=='escape'&&!this.toyMotion){
-   if(this.alert.until>=f.time&&dist(f,this.alert)>=75*this.s)this.investigate(this.alert.x,this.alert.y);
-   this.alert=null;
-  }
+  this.nextVisit(f);
   if(this.clock>=this.avoid||this.clock<=this.block||this.active?.kind==='jump')return;
   const speed=this.approach(f);
   if(this.active?.kind==='escape'){

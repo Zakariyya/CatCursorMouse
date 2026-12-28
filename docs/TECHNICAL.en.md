@@ -1,4 +1,4 @@
-# CatCursorMouse v1.10.4 · Technical guide
+# CatCursorMouse v1.10.5 · Technical guide
 
 > **Nonprofit project · For personal study and research only**
 >
@@ -52,7 +52,7 @@ While walking on a detected line the render message carries support height in it
 
 ## Taskbar notifications
 
-When enabled, ShellSpots.cs samples visible taskbar colors about every 160 ms. A flash or new amber area can prompt a visit. The first visit uses a double tap. Later visits avoid consecutive repeats among five actions. Both sides share a 60-second cooldown. A persistent amber background with a brighter stripe can trigger again. The cat moves aside for the pointer. Occlusion, hidden icons or unrelated animations can cause misses or false positives.
+When enabled, ShellSpots.cs samples visible taskbar colors about every 160 ms. A flash or new amber area can prompt a visit. The first visit uses a double tap. Later visits avoid consecutive repeats among five actions. Each icon has its own one-minute cooldown. New flashes take priority. The cat visits visible targets in turn and waits five minutes before revisiting a steadily lit icon. Targets are matched by screen position within 12 pixels. Flash requests expire after a minute. A solid highlight waits 800 ms to give a flash priority. The cat moves aside for the pointer. Occlusion, hidden icons or unrelated animations can cause misses or false positives.
 
 ## Jump timing
 
@@ -65,15 +65,15 @@ Use x64 Windows, .NET Framework 4.8, 64-bit PowerShell 7 and Node.js 22.14.0. Ex
 ```powershell
 npm install --prefix web --no-save --no-package-lock @napi-rs/canvas@0.1.100
 if ($LASTEXITCODE) { throw 'npm install failed' }
-foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196','1100','1102','1103') {
+foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196','1100','1102','1103','1105') {
     node "tools/test$id.cjs"
     if ($LASTEXITCODE) { throw "test$id failed" }
 }
 $work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-pwsh -NoProfile -File tools/slim1104/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
+pwsh -NoProfile -File tools/slim1105/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
 ```
 
-[Packaging notes](../tools/slim1104/README.md) list dependencies. System needs the hash-matched original app.js and WebView2 SDK or a verified v1.6.2 System engine cache. These inputs are absent from this repository. Run the EXE with `--verify-package` for offline checks without installing system hooks. Exit code 0 indicates success. Submitted frames do not measure displayed FPS. Test real notifications, playback and monitor changes separately.
+[Packaging notes](../tools/slim1105/README.md) list dependencies. System needs the hash-matched original app.js and WebView2 SDK or a verified v1.6.2 System engine cache. These inputs are absent from this repository. Run the EXE with `--verify-package` for offline checks without installing system hooks. Exit code 0 indicates success. Submitted frames do not measure displayed FPS. Test real notifications, playback and monitor changes separately.
 
 ## Updates and sources
 
