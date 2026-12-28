@@ -51,7 +51,7 @@ function contact(pose,side,tx,ty){
 class Desktop {
   constructor(){this.last=0;this.mode=-1;this.hitAt=-1e6;this.tick=0;}
   reset(f){
-    this.offset=null;this.mode=f.mode;this.last=0;this.pos=null;this.hitAt=-1e6;this.down=null;this.drag=false;
+    this.demo=null;this.offset=null;this.mode=f.mode;this.last=0;this.pos=null;this.hitAt=-1e6;this.down=null;this.drag=false;
     this.c=CatController.create({x:f.x,y:f.y,scale:f.scale,reducedMotion:false});
     this.c.setBounds(f.width,f.height);
     this.roam=f.play===3?new Roam(f,api):null;
@@ -73,6 +73,38 @@ class Desktop {
     c.setBounds(f.width,f.height);
     c.setScale(f.scale);
     CatRig.coat=f.orange?'orange':'black';
+    const request=f.actions.filter(k=>k.startsWith('demo:')).pop();
+    if(request){
+      this.demo=Roam.rehearsal(request.slice(5),f,api,this.demo||this.roam);
+      if(this.roam&&!this.roam.toyMotion?.held){
+        this.roam.clear();this.roam.special=null;this.roam.trace=[];
+      }
+    }else if(this.demo&&f.actions.some(k=>['grab','yarn','toss','left','right','both'].includes(k))){
+      this.demo=null;
+    }
+    if(this.demo){
+      const actor=this.demo,result=actor.rehearse(f,dt);
+      if(result.hit)this.fx|=1;
+      if(result.voice)this.fx|=4;
+      if(this.roam){
+        const r=this.roam;
+        r.x=actor.x;r.y=actor.y;r.pose=actor.pose;r.yaw=actor.yaw;
+        r.now=f.time;
+        if(r.visible&&r.now-r.touch>=r.timeout&&!r.toyMotion?.held){
+          r.visible=false;r.playAgain=false;r.toyMotion=null;
+        }
+        if(!result.demoBall)r.ballFrame(result);
+      }else if(!actor.queue.length&&actor.active){
+        const u=Math.min(1,actor.active.time/.24),k=u*u*(3-2*u);
+        result.x+=(f.x-result.x)*k;result.y+=(f.y-result.y)*k;
+      }
+      if(!actor.active&&!actor.queue.length){
+        this.demo=null;
+        if(this.roam)this.roam.wait(.5);
+        else {result.x=f.x;result.y=f.y;if(!this.play)this.reset(f)}
+      }
+      return result;
+    }
     if(this.roam){
       const result=this.roam.advance(f,dt);
       this.fx|=this.roam.memoryEvent;
@@ -164,6 +196,7 @@ function drawCat(g,pose,params){
 }
 function renderer(){
   const {createCanvas}=require('@napi-rs/canvas');
+  const previewBall=require('./yarn-core.cjs')();
   let canvas,g;
   return f=>{
     const size=f.size;
@@ -176,6 +209,10 @@ function renderer(){
     if(f.crop){
       const [l,t,w,h]=f.area;
       g.save();g.beginPath();g.rect(l-f.x+ax,t-f.y+ay,w,h);g.clip();
+    }
+    if(f.demoBall){
+      Object.assign(previewBall.b,f.demoBall);
+      g.save();g.translate(ax-f.x,ay-f.y);g.globalAlpha=f.demoAlpha;previewBall.draw(g);g.restore();
     }
     drawCat(g,f.pose,{x:ax,y:ay,scale:f.scale,coat:CatRig.coat});
     if(f.crop)g.restore();

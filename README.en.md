@@ -1,47 +1,91 @@
-# CatCursorMouse 🐾 A desktop cat for Windows
+<h1 align="center">CatCursorMouse 🐾 A cat on your Windows desktop</h1>
 
-> **Nonprofit project · For personal study and research only**
->
-> **[Try the original Cat cursor on its official site](https://cat-cursor-xi.vercel.app/#play)　|　[Follow the creator @bitan_builds on X / Twitter](https://x.com/bitan_builds)**
->
-> This independent, unofficial Windows project takes Cat cursor as its reference and uses animation, controller logic, yarn code and sounds extracted directly from its published JavaScript. Redistribution permission has not been confirmed. Please support the creator by visiting the site and exploring the [frame-by-frame animation sheet](https://cat-cursor-xi.vercel.app/#sheet).
+<p align="center">
+  <strong>Nonprofit project · For personal study and research only</strong><br>
+  <a href="https://x.com/bitan_builds"><strong>Creator @bitan_builds on X</strong></a> ·
+  <a href="https://www.catcursor.space/"><strong>Official Cat cursor site</strong></a> ·
+  <a href="https://cat-cursor-xi.vercel.app/#play">Play online</a>
+</p>
 
-[中文](README.md) · **English**　|　[Technical guide](docs/TECHNICAL.en.md)　|　[Animation walkthrough in Chinese](docs/动画拆解-v1.0.0.md)
+<p align="center">
+  <strong>🧡 Buy the original and support Bitan</strong>　<a href="https://buy.polar.sh/polar_cl_8Tc4x6YEuyjWrdbliFYnAOBD3V1zatmMcJNg80ZAyIY">Windows</a> · <a href="https://buy.polar.sh/polar_cl_uMZ3SCiCNKdRoL65U8yq0AYoYWL8Io92jzKmR0xoACQ">Mac</a> · <a href="https://buy.polar.sh/polar_cl_VE9vSWZfsE6JVRNEUPypdBsEC0xpbIwNy57f92e3qks">Linux</a>
+</p>
 
-Watch the cat walk along window edges and fish out a yarn ball. Lost your pointer? Shake the mouse back and forth in a small area and the cat will run over to catch it. You can also have the cat follow your pointer.
+<p align="center">
+  <a href="https://cat-cursor-xi.vercel.app/#play"><img src="web/orange-play.png" width="270" alt="An orange tabby crouches over a ball of yarn"></a>
+</p>
 
-## Getting started
+<p align="center">
+  <a href="README.md">中文</a> · <strong>English</strong>　|　
+  <a href="#play">Getting started</a> · <a href="docs/动画拆解-v1.0.0.md">Animation walkthrough (Chinese)</a> · <a href="docs/TECHNICAL.en.md">Technical guide</a>
+</p>
 
-1. Choose one **v1.9.6** executable under Assets on [GitHub Releases](https://github.com/Zakariyya/CatCursorMouse/releases/latest). Both require Windows 10 version 1809 or later, x64 and .NET Framework 4.8.
-   - **System** uses your installed Microsoft Edge WebView2 Runtime.
-   - **Standalone** bundles the rendering engine for machines without WebView2.
-2. Run the file and left-click the cat in the system tray. Free roam (自由活动) starts enabled on first use and keeps the pointer visible. Turn it off for pointer following. Settings are saved locally.
-3. In Interactive actions (互动动作), hover for about five seconds to see the trigger. Pale yellow buttons allow previews. White ones explain the conditions. Right-click the tray icon to quit and restore the cursor.
+> This unofficial Windows learning project is based on **Bitan’s Cat cursor**. Animation, controller logic, yarn code and sounds were extracted directly from the original site's public JavaScript. Redistribution permission has not been confirmed. If you like the cat, please support Bitan on the [official site](https://www.catcursor.space/).
 
-## Explore 50 actions and scenarios
+## 🧶 You knocked the ball off the screen. Why are you looking at me?
 
-| Category | What to try |
-| --- | --- |
-| Everyday · 12 | Preview the shadow pounce. Watch the front paws lift, the head dip and the paws strike. The cat can also nap and stretch on waking. |
-| Pointer · 12 | Shake in place for roughly half a second. Clicking, dragging and scrolling briefly suppress the gesture. Approach after repeatedly tossing the cat and it may run, glance back and slow to a walk. |
-| Yarn · 9 | Throw the ball off screen and the cat may retrieve it. The cat can also bat it out. With a 120-second timeout the ball is half opaque after one minute. Contact resets the timer. The default is 300 seconds. |
-| Desktop · 11 | Leave a small gap between two windows for a jump. The cat tumbles when its footing disappears and flees if a normal window pops up over it. |
-| Notifications · 6 | Enable 新消息提醒 in free roam. The cat can tap, nap, pounce, sniff or peek back before leaving. This feature starts off. |
+There’s a ball of yarn on the desktop. The cat runs up, takes one swipe and sends it right off the screen.
 
-Gentle, Active and Aloof affect attention range and curiosity. A valid ball throw adds one bond point and tossing the cat subtracts one. The score ranges from −20 to 20. Reset bond (重置亲近度) clears only this score.
+Sometimes it stares at the spot where the ball disappeared. Then it looks back at you, lowers its head and starts washing its face.
 
-### Sound
+**For a second, it really does look like a cat pretending nothing happened.**
 
-The master switch (动作音效) covers all modes. Automatic play sounds (自动玩耍音效) apply only to idle play in follow mode. Occasional meows (偶尔喵叫) in free roam start disabled. In **v1.9.6**, enabling them lets the cat sometimes meow while escaping the pointer or just after stopping. Detecting media playback or sound from another app silences all cat sounds without changing system volume.
+Try throwing the ball off the screen yourself. If the cat decides to fetch it, watch both front paws reach out of view. Then it backs up, one step at a time, dragging the yarn back onto your desktop.
 
-### Screen processing and updates
+## 🐈 A few little things to watch for
 
-Edge detection runs locally without saving screenshots. Notification detection samples only the visible taskbar on the active screen for flashing or a new orange background. It never opens the overflow area, reads chats or clicks icons. Occlusion, themes and unrelated animations can cause missed or false alerts.
+**Move the pointer slowly above the cat.** The eyes follow first, then the chin lifts. Bring the pointer down to its paws and watch its head dip. If you lose the pointer, shake the mouse back and forth in place and the cat will run over to catch it.
 
-Check 系统设置 → 软件更新 for status. The app checks GitHub anonymously at startup and every 12 hours and installs verified updates when idle. Private repositories may return 404. The installed version keeps working. Upgrade v1.7.x or earlier manually once.
+**Leave a small gap between two windows.** The cat sometimes walks along the top edge. When it jumps across, the front paws land first. The back feet tuck in, the body rebounds and the next step follows.
 
-## Learning resources and credits
+**Give that glowing taskbar icon a moment.** Turn on 自由活动 → 新消息提醒. The cat may prick up its ears, run over and tap twice. Sometimes it wanders off. Sometimes it curls up for a nap right there. Both sides of the taskbar share a one-minute cooldown.
 
-The [technical guide](docs/TECHNICAL.en.md) covers builds, tests and jump timing. After downloading the source, open the [motion lab](tools/motion-lab-v1.0.0.html) in a browser with its location relative to the web folder unchanged.
+<a id="play"></a>
 
-[Animation and controller provenance](tools/SOURCE-v1.4.0.md) · [Yarn and sound provenance](tools/SOURCE-v1.5.0.md). Original and third-party material belongs to its respective owners. Permission to redistribute material from the original site has not been confirmed. This project grants no rights to redistribute or commercially exploit third-party material. Please support the original creator.
+## 🐾 Getting started
+
+1. On the [Windows learning project’s release page](https://github.com/Zakariyya/CatCursorMouse/releases/latest), choose one EXE under **Assets**. Choose **System** if WebView2 is installed or **Standalone** for a bundled engine. Both need x64 Windows 10 version 1809 or later and .NET Framework 4.8.
+2. Run the file and left-click the cat in the system tray. In 外观与模式, choose **free roam** (自由活动) or a pointer-following style (紧贴跟随, 散步跟随 or 自然跟随). Settings are saved automatically.
+3. Open 互动动作 and try **抓影子**. Both front paws lift, the cat glances down and then it pounces. Hover over the button for **five seconds** to learn what triggers it.
+
+There are **50 previews** across everyday actions (12), pointer interactions (12), yarn games (9), desktop exploration (11) and notifications (6). You can try them without waiting for a real message or opening a window.
+
+<details>
+<summary><strong>🔕 Need a little quiet?</strong></summary>
+
+- 声音与玩耍 → 所有猫咪音效 controls all cat sounds. Detecting media or sound from another app also silences the cat.
+- 跟随模式 · 空闲后自行玩耍 lets the cat play or wander when the mouse is idle. Move the pointer and it comes back. The idle-play sound switch covers just that time.
+- Occasional meows (偶尔喵叫) and notifications (新消息提醒) start disabled.
+- Right-click the tray cat and choose 退出 to quit and restore the cursor.
+
+</details>
+
+<details>
+<summary><strong>🧵 Why did the yarn brighten again? And a couple more details</strong></summary>
+
+- Set a 120-second timeout and a distant ball will be half opaque after one minute. It brightens as the cat approaches and fades as it walks away. Only contact restarts the timer. The default is 300 seconds.
+- Gentle, Active and Aloof influence curiosity. A valid ball throw adds one bond point. Tossing the cat subtracts one. The local score ranges from −20 to 20. 重置亲近度 clears only that score.
+- When a normal window pops up over the cat, it has a 10% chance of fleeing in a random direction. If a ledge disappears, it stops and picks another route.
+
+</details>
+
+<details>
+<summary><strong>Screen processing and software updates</strong></summary>
+
+Edge detection runs locally without saving screenshots. Notifications use visible taskbar pixels on the active screen. The app never reads chats, opens the overflow area or clicks icons. Occlusion, themes and unrelated animations can cause missed or false alerts.
+
+The app checks GitHub releases anonymously at startup and every 12 hours. It verifies the update signature and installs when idle. Check 系统设置 → 软件更新 for status. Upgrade v1.7.x or earlier manually once.
+
+</details>
+
+## 🎞️ What makes the motion feel so smooth?
+
+Start with Bitan’s [animation sheet](https://cat-cursor-xi.vercel.app/#sheet). Then preview 跨窗跳跃 on the desktop and watch just the front paws as they land. Play it again, this time following the back feet. That tiny delay between landings is a great place to start.
+
+[Animation walkthrough in Chinese](docs/动画拆解-v1.0.0.md) · [Local motion lab](tools/motion-lab-v1.0.0.html) · [Builds and tests](docs/TECHNICAL.en.md)
+
+Download the repository and open the lab in a browser, keeping its location relative to the web folder unchanged.
+
+---
+
+[Animation and controller provenance](tools/SOURCE-v1.4.0.md) · [Yarn and audio provenance](tools/SOURCE-v1.5.0.md). Original and third-party material belongs to its respective owners. This project grants no rights to redistribute or commercially exploit third-party material.

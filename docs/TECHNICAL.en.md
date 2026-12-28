@@ -1,4 +1,4 @@
-# CatCursorMouse v1.9.6 · Technical guide
+# CatCursorMouse v1.10.2 · Technical guide
 
 > **Nonprofit project · For personal study and research only**
 >
@@ -32,21 +32,21 @@ Valid ball throws add one bond point and throwing the cat subtracts one. The loc
 
 Chasing and retrieval integrate a smooth velocity curve. Short trips reduce acceleration time and peak speed. Strides track displacement. The yarn layer captures the left button in free roam. Throws use recent samples, screen coordinates and exponential deceleration before returning control to the ball simulation. Diagonal exits use the first edge crossed.
 
-The cat pursues 58% of user throws off screen. It catches the ball with its front paws outside the edge and backs up with room for its body at corners. Each batting action has a 12% chance of trying to send the ball off screen, without immediate retrieval. Opacity is remaining time divided by total timeout, clamped to [0,1]. Contact restores full opacity and expiry removes the ball. WebView2 scales alpha. Skia scales premultiplied color and alpha together.
+The cat pursues 58% of user throws off screen. It catches the ball with its front paws outside the edge and backs up with room for its body at corners. Each batting action has a 12% chance of trying to send the ball off screen, without immediate retrieval. Opacity is T + (1 − T) × P. T is the fraction of time remaining and P rises smoothly from 0 to 1 as distance falls from 148 to 52 model units. Only contact resets the timer. Expiry removes the ball regardless of proximity. The eyes track vertical movement before the head tilts. WebView2 scales alpha. Skia scales premultiplied color and alpha together.
 
 ## Windows and footing
 
 Window edges refresh every 350 ms. About every 2.1 seconds the active display is scanned for long runs of brightness differences between adjacent rows with clear space above. Texture can cause false positives. Faint or moving lines may be missed. Window edges remain available if sampling fails.
 
-A new frontmost normal window or a stationary window brought forward can produce a popup event. Dragged, maximized and full-screen windows are excluded. Torso overlap sends the cat toward the nearest clear exit without incrementing the throw counter. Very brief popups can fall between polls.
+A new frontmost normal window or a stationary window brought forward can produce a popup event. Dragged, maximized and full-screen windows are excluded. Torso overlap gives a 10% chance of escape along a random clear heading among 32 samples without incrementing the throw counter. Very brief popups can fall between polls.
 
 Curiosity compares the longest visible top edge per positive window handle. Startup windows and synthetic lines are ignored as new arrivals. A new usable edge or an endpoint shift of at least a quarter of screen width or height nominates the longest candidate. Gentle, Active and Aloof accept with probabilities of 55%, 85% and 30%. Success starts a 24-second cooldown. Each frame rechecks the target and higher-priority events can interrupt.
 
-While walking on a detected line the render message carries support height in its high bits. A local eight-row check runs about every 350 ms. Window supports match by handle and software lines by position within three pixels. Losing footing cancels the route and starts the 3.6-second spinFall.
+While walking on a detected line the render message carries support height in its high bits. A local eight-row check runs about every 350 ms. Window supports match by handle and software lines by position within three pixels. Missing support pauses movement for 480 ms. Persistent loss cancels the route without a fall. Releasing a pointer bite after 240 ms without shaking still triggers the original spinFall.
 
 ## Taskbar notifications
 
-When enabled, ShellSpots.cs samples visible taskbar colors about every 160 ms. A flash or new amber area can prompt a visit. The first visit uses a double tap. Later visits avoid consecutive repeats among five actions. Visits are at least 20 seconds apart with a 45–75 second cooldown per location. A steady orange patch does not retrigger periodically. The cat moves aside for the pointer. Occlusion, hidden icons or unrelated animations can cause misses or false positives.
+When enabled, ShellSpots.cs samples visible taskbar colors about every 160 ms. A flash or new amber area can prompt a visit. The first visit uses a double tap. Later visits avoid consecutive repeats among five actions. Both sides share a 60-second cooldown. A persistent amber background with a brighter stripe can trigger again. The cat moves aside for the pointer. Occlusion, hidden icons or unrelated animations can cause misses or false positives.
 
 ## Jump timing
 
@@ -59,15 +59,15 @@ Use x64 Windows, .NET Framework 4.8, 64-bit PowerShell 7 and Node.js 22.14.0. Ex
 ```powershell
 npm install --prefix web --no-save --no-package-lock @napi-rs/canvas@0.1.100
 if ($LASTEXITCODE) { throw 'npm install failed' }
-foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196') {
+foreach ($id in '140','150','152','-icons153','162','-search170','172','173','175','181','190','191','192','193','194','195','196','1100','1102') {
     node "tools/test$id.cjs"
     if ($LASTEXITCODE) { throw "test$id failed" }
 }
 $work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-pwsh -NoProfile -File tools/slim196/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
+pwsh -NoProfile -File tools/slim1102/build.ps1 -Work $work -Source unused -Sdk unused -Flavor Standalone
 ```
 
-[Packaging notes](../tools/slim196/README.md) list dependencies. System needs the hash-matched original app.js and WebView2 SDK or a verified v1.6.2 System engine cache. These inputs are absent from this repository. Run the EXE with `--verify-package` for offline checks without installing system hooks. Exit code 0 indicates success. Submitted frames do not measure displayed FPS. Test real notifications, playback and monitor changes separately.
+[Packaging notes](../tools/slim1102/README.md) list dependencies. System needs the hash-matched original app.js and WebView2 SDK or a verified v1.6.2 System engine cache. These inputs are absent from this repository. Run the EXE with `--verify-package` for offline checks without installing system hooks. Exit code 0 indicates success. Submitted frames do not measure displayed FPS. Test real notifications, playback and monitor changes separately.
 
 ## Updates and sources
 

@@ -99,6 +99,86 @@ function launch(trace,now){
  return point(v.x*gain,v.y*gain);
 }
 class Roam extends Stroll{
+ // Rehearse on an isolated actor. No real notifications, throws, bond or toy state.
+ static rehearsal(key,f,api,origin){
+  const s=f.scale,area=f.play===3?f.area:[0,0,f.width,f.height];
+  const r=new Roam({...f,area,x:origin?.x??f.x,y:origin?.y??f.y},api);
+  r.clear();r.demo=key;r.home=r.x;r.baseY=r.y;
+  if(origin?.pose){r.pose=origin.pose;r.yaw=r.pose.root.yaw}
+  const d=r.dir=r.x<(r.left+r.right)/2?1:-1;
+  const x=n=>r.limitX(r.home+d*n*s),y=r.y;
+  const move=(n,speed)=>r.queue.push({kind:'walk',x:x(n),y,speed:speed&&speed*s});
+  const hold=(kind,duration,extra)=>r.queue.push({kind,duration,...extra});
+  const icon={x:x(-90),y:y+12*s};
+  const listen=()=>hold('listen',.76,{target:d*1.17});
+  const peek=()=>hold('peek',1.25,{icon});
+  const sniff=style=>hold('notify',style==='nap'?4.4:2,{alert:{reaction:style},yawGoal:d*1.1});
+  switch(key){
+   case 'shadow':r.shadow();break;
+   case 'look':r.wait(2.2);break;
+   case 'catch':move(95,200);hold('nip',.78);break;
+   case 'hunt':move(112,155);r.clip('pawLeft');break;
+   case 'lift':hold('lift',1.45);break;
+   case 'throw':hold('tumble',1.12);break;
+   case 'bounce':hold('tumble',1.38,{bounce:true});break;
+   case 'dodge':move(116,139);break;
+   case 'flee':move(195,300);break;
+   case 'glance':move(46);peek();break;
+   case 'runningCall':move(206,184);break;
+   case 'stoppedCall':move(123,195);r.clip('meow');break;
+   case 'again':move(105,185);peek();move(212,224);break;
+   case 'search':case 'icon':if(key==='icon')move(57);sniff('sniff');r.clip('pawBoth');break;
+   case 'fetch':case 'pull':if(key==='fetch')move(108,192);hold('back',1.17);break;
+   case 'bat':case 'strike':if(key==='bat')move(69,145);r.clip(key==='bat'?'pawLeft':'pawBoth');r.wait(.64);break;
+   case 'toss':r.wait(1.95);break;
+   case 'fade':move(100,105);hold('back',1.17);r.wait(.5);break;
+   case 'lost':hold('lost',2.62,{exit:{x:x(160),y}});break;
+   case 'walk':move(122);break;
+   case 'run':move(160,207);break;
+   case 'twitch':hold('nap',2.5,{clip:'sleep'});break;
+   case 'ledge':move(148);break;
+   case 'probe':move(75);sniff('sniff');break;
+   case 'alarm':hold('startle',.35);move(171,245);break;
+   case 'halt':move(41);r.wait(.55);break;
+   case 'jump':hold('jump',0,{x:x(157),y,dir:d});break;
+   case 'explore':listen();move(135,167);r.clip('pawRight');break;
+   case 'listen':listen();break;
+   case 'tap':case 'nap':case 'pounce':case 'sniff':sniff(key);break;
+   case 'peek':move(60);peek();move(117);break;
+   default:if(!Object.hasOwn(api.CatClips.clips,key))return null;r.clip(key);
+  }
+  r.wait(.24);
+  return r;
+ }
+ rehearse(f,dt){
+  const key=this.demo,d=this.dir,s=this.s,t=this.clock;
+  const gaze=key==='look'||key==='twitch'?Math.sin(t*4.8)*82:130*d;
+  const input={...f,x:this.x+gaze*s,y:this.y+(key==='look'?-44-88*Math.sin(t*3):22)*s,actions:[],samples:[],edges:[],chatter:true,operating:true};
+  const frame=this.advance(input,dt),a=this.active;
+  if(key==='runningCall'&&frame.state==='run'){
+   this.call??={cry:{elapsed:0}};
+   frame.voice=this.runningCry(this.call,frame.pose,dt,(k,u)=>this.api.CatClips.clips[k].pose(u,0));
+  }
+  if(['pull','fetch','bat','strike','toss','fade','search','icon'].includes(key)){
+   const strike=key==='strike',tap=strike||key==='bat',back=key==='pull'||key==='fetch';
+   const swing=frame.state.startsWith('paw');
+   if(tap&&swing&&!this.contact&&frame.hit)this.contact=this.clock;
+   const travel=this.contact?ease((this.clock-this.contact)/.65):0;
+   let dx=42,alpha=1;
+   if(tap)dx+=(strike?95:51)*travel+(swing||this.contact?0:Math.abs(this.home+69*d*s-this.x)/s);
+   else if(back)alpha=frame.state==='run'?0:1;
+   else if(key==='toss')dx=18+100*ease(t/1.26);
+   else if(key==='fade'){
+    dx=144-(this.x-this.home)*d/s;
+    alpha=ease((148-dx)/96)*(1-ease((t-2.18)/.5));
+   }
+   else alpha=swing||frame.state==='idle'?1:0;
+   if(key==='toss')frame.pose.head.pitch+=.38*Math.sin(Math.PI*ease(t/2));
+   this.placeToy(frame.x+dx*d*s,frame.y+2*s,dt);
+   frame.demoBall={...this.play.ball.b};frame.demoAlpha=alpha;
+  }
+  return frame;
+ }
  constructor(f,api){
   const [l,t,w,h]=f.area,s=f.scale,ball=create();
   ball.bounds(l,w,t,t+h,Math.max(.85,s),true);
@@ -301,8 +381,19 @@ class Roam extends Stroll{
   if(l<=this.left+2&&r>=this.right-2&&t<=this.top+2&&b>=this.bottom-2)return;
   // The animation root is at the feet. Test the body, not the transparent layer.
   if(this.x+24*s<=l||this.x-24*s>=r||this.y+3*s<=t||this.y-59*s>=b)return;
+  // Don't turn a skipped startle into an immediate curiosity visit.
+  this.visitAfter=Math.max(this.visitAfter||0,this.clock+1);
+  if(Math.random()>=.10)return;
   const candidates=[];
-  for(const [x,y] of [[l-110*s,this.y],[r+110*s,this.y],[this.x,t-83*s],[this.x,b+141*s]]){
+  // Sample all headings. Find the first point beyond the padded window
+  // on each ray, and discard directions obstructed by a screen edge.
+  const bias=rand(0,Math.PI/16);
+  for(let i=0;i<32;i++){
+   const angle=bias+i*Math.PI/16,dx=Math.cos(angle),dy=Math.sin(angle);
+   const exitX=dx===0?Infinity:((dx>0?r+55*s:l-55*s)-this.x)/dx;
+   const exitY=dy===0?Infinity:((dy>0?b+84*s:t-16*s)-this.y)/dy;
+   const reach=Math.min(exitX,exitY)+rand(28,92)*s;
+   const x=this.x+dx*reach,y=this.y+dy*reach;
    const px=this.limitX(x),py=this.limitY(y);
    const clearance=Math.max(l-px-54*s,px-r-54*s,t-py-15*s,py-b-83*s);
    const length=Math.hypot(px-this.x,py-this.y);
@@ -317,7 +408,7 @@ class Roam extends Stroll{
    const px=this.limitX(x),py=this.limitY(y);
    candidates.push({x:px,y:py,length:Math.hypot(px-this.x,py-this.y)});
   }
-  const goal=candidates.sort((a,b)=>a.length-b.length)[0];
+  const goal=choose(candidates);
   if(goal.length<2)return;
   const dx=(goal.x-this.x)/goal.length,dy=(goal.y-this.y)/goal.length;
   this.clear();this.alert=null;this.playAgain=false;
@@ -354,7 +445,7 @@ class Roam extends Stroll{
    if(span>score){target=e;score=span}
   }
   if(!target||this.special||this.toyMotion||this.alert||this.fetchAt||f.actions.length||
-     active?.alert||active?.crop||active?.visit||active?.pursuit||active?.onEdge||active?.trip||
+     active?.alert||active?.crop||active?.visit||active?.pursuit||active?.onEdge||
      (active&&!['rest','walk','gesture'].includes(active.kind)))return;
   this.visitAfter=this.clock+3;
   if(Math.random()>=this.traits.curiosity)return;
@@ -374,9 +465,8 @@ class Roam extends Stroll{
  }
  investigate(x,y){
   if(!(x>=this.left&&x<this.right&&y>=this.top&&y<this.bottom))return;
-  this.recentIcons=(this.recentIcons||[]).filter(icon=>this.clock<icon.until);
-  if(this.recentIcons.some(icon=>dist(icon,{x,y})<32))return;
-  this.recentIcons.push({x,y,until:this.clock+rand(45,75)});
+  if(this.clock<(this.nextIcon||0)&&this.now<(this.nextIconTime||0))return;
+  this.nextIcon=this.clock+60;this.nextIconTime=this.now+60000;
   // First show the association with a double tap, then vary each visit.
   const choices=['tap','sniff','pounce','nap','peek'].filter(v=>v!==this.lastReaction);
   const reaction=this.lastReaction?choose(choices):'tap';
@@ -683,6 +773,12 @@ class Roam extends Stroll{
   this.gaze+=(goal-this.gaze)*(1-Math.exp(-dt/.06));
   this.nod+=(this.gaze-this.nod)*(1-Math.exp(-dt/.15));
   p.eyes.lookX+=this.gaze;p.head.yaw+=this.nod;
+  // Aim vertically from eye height. The eyes lead the heavier head.
+  const elevation=asleep?0:clamp(((this.y-target.y)/this.s-44)/74,-1,1)*weight;
+  this.eyeY=(this.eyeY||0)+(elevation-(this.eyeY||0))*(1-Math.exp(-dt/.055));
+  this.tilt=(this.tilt||0)+(this.eyeY-(this.tilt||0))*(1-Math.exp(-dt/.155));
+  p.eyes.lookY+=this.eyeY*.82;p.head.pitch-=this.tilt*.46;
+  p.head.y+=this.tilt*6;p.chest.y+=this.tilt*1.6;
   p.earL.splay+=.34*this.gaze;p.earR.splay-=.34*this.gaze;
   if(asleep){
    const moved=this.trace.some(v=>v.t>=f.time-250&&dist(v,f)>7);
@@ -733,7 +829,15 @@ class Roam extends Stroll{
  }
  ballFrame(result){
   result.ball=this.visible?this.play.ball.b:null;
-  result.ballOpacity=this.visible?clamp(1-(this.now-(this.touch??this.now))/this.timeout,0,1):0;
+  result.ballOpacity=0;
+  if(this.visible){
+   const time=clamp(1-(this.now-(this.touch??this.now))/this.timeout,0,1);
+   const distance=dist(this,this.play.ball.center())/this.s;
+   // Ease the remaining headroom up to full opacity within paw reach.
+   // Walking away closes the same gap against the still-running clock.
+   const near=ease((148-distance)/96);
+   result.ballOpacity=time>0?time+(1-time)*near:0;
+  }
   return result;
  }
  advance(f,dt){
@@ -805,7 +909,20 @@ class Roam extends Stroll{
   }else{
    a.time+=dt;
    const u=clamp(a.time/a.duration,0,1);
-   if(state==='startle'){
+   if(state==='nip'){
+    p.mouth.open=.66*Math.sin(Math.PI*u);p.head.pitch=-.32;p.head.z+=10;
+    p.legFL.z=p.legFR.z=34;p.legFL.y=p.legFR.y=10;
+   }else if(state==='lift'||state==='tumble'){
+    const lift=state==='lift',q=ease(u),h=Math.sin(Math.PI*u);
+    this.x=this.limitX(a.ox+this.dir*s*(lift?14*h:a.bounce?110*h:145*(1-(1-u)**3)));
+    this.y=this.limitY(a.oy-s*(lift?44:22)*h);
+    p=clip('roll',lift?.31*h:(a.bounce?h:q*2)%1);p.shadow.alpha*=1-.8*h;
+   }else if(state==='back'){
+    this.yaw=this.dir*1.35;
+    this.x=this.limitX(a.ox-this.dir*64*s*ease(u));
+    p=clip('walk',(1-ease(u))*1.6%1);p.head.pitch+=.38;
+    p.legFL.z=p.legFR.z=34;p.legFL.y=p.legFR.y=8;
+   }else if(state==='startle'){
     p.root.extension=0;
     const lift=Math.sin(Math.PI*u);
     p=this.api.CatPose.lerp(a.start,p,ease(u/.62));

@@ -43,7 +43,7 @@ for(const s of [.7,.9,1.15,1.45])for(const fps of [30,60,144])for(const dir of [
 }
 assert(worst<.001);console.log('24 pull trials: max paw midpoint error',worst);
 for(const seconds of [1,120,300,86400]){
- const {r,tick,f}=scene();r.visible=true;r.placeToy(500,400,.02);r.wait(1e6);r.touch=f.time;
+ const {r,tick,f}=scene();r.visible=true;r.placeToy(360,400,.02);r.wait(1e6);r.touch=f.time;
  for(const n of [0,.25,.5,.75,1]){
   const p=tick({time:r.touch+seconds*1000*n,unused:seconds});
   assert.equal(p.ballOpacity,1-n);

@@ -186,18 +186,23 @@ class Stroll {
   if(!this.active)this.start(edges);
   let a=this.active;
   const valid=edge=>!edge||edges.some(e=>e.every((n,i)=>n===edge[i]));
+  if(a.onEdge&&valid(a.edge))a.missing=0;
   if(a.onEdge&&!valid(a.edge)){
    const base=a.edge;
    const support=edges.find(e=>(base[0]<0?e[0]<0:e[0]===base[0])&&
     Math.abs(e[3]-base[3])<=3&&this.x>=e[1]-3&&this.x<=e[2]+3);
    if(!support){
-    // Drop the stale route, including any queued jump. Keep the root fixed.
-    this.queue=[{kind:'gesture',clip:'spinFall',trip:true,duration:CatClips.clips.spinFall.duration}];
+    // Freeze the feet until the 350 ms scanner has had time to recheck.
+    a.missing=(a.missing||0)+dt;
+    if(a.missing<.48)return {x:this.x,y:this.y,rootX:this.x,rootY:this.y,pose:this.pose,
+      state:'idle',scale:f.scale,orange:f.orange,lineY:base[0]<0?base[3]:0,ball:this.play.ball.b,area:this.play.area};
+    this.queue=[];
     this.wait(.55);this.start(edges);a=this.active;
    }else if(a.x<support[1]||a.x>support[2]){
     // The path ahead was cut short but the cat still has a foothold.
     this.queue=[];this.wait(.55);this.start(edges);a=this.active;
    }
+   else a.missing=0;
   }else if((!valid(a.edge)||!valid(a.takeoff))&&(a.kind!=='jump'||a.time<.69)){
    this.queue=[];this.wait(2.5);this.start(edges);a=this.active;
   }

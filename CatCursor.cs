@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("1.9.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.10.2.0")]
 
 namespace CatCursorDesktop
 {

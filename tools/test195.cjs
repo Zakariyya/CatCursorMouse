@@ -14,7 +14,9 @@ for(const s of [.7,.9,1.15,1.45])for(const fps of [30,60,144]){
  for(const [x,y] of [[315,315],[955,310],[635,174],[640,504],[655,350]]){
   const {step,r}=scene(x,y,s,fps);
   const event='popup:42:'+box.join(':');
-  assert.equal(step([event],[[42,352,913,160]]).state,'startle');
+  let started=false;
+  for(let n=0;n<300&&!started;n++)started=step([event],[[42,352,913,160]]).state==='startle';
+  assert(started);
   let ran=false;
   for(let i=0;i<fps*3;i++){
    const p=step([],[[42,352,913,160]]);

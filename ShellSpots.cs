@@ -64,6 +64,18 @@ namespace CatCursorDesktop {
    Cell[] cells;
    Rectangle bounds;
    long quiet,lastSample;
+   static bool Amber(Color c){
+    return c.R-c.B>=24&&c.R-c.G>=9&&c.G>=c.B-6;
+   }
+   // A lit task button can already be present when monitoring begins.
+   // Require amber padding and an accent stripe, not just an orange icon.
+   static bool Lit(Bitmap image,bool wide,int mid,int side){
+    int a=Math.Max(1,side/12),b=side-1;
+    var top=image.GetPixel(wide?mid:a,wide?a:mid);
+    var edge=image.GetPixel(wide?mid:b,wide?b:mid);
+    var fill=image.GetPixel(wide?mid:side-1-a,wide?side-1-a:mid);
+    return Amber(top)&&Amber(fill)&&Amber(edge)&&edge.R>=top.R+24&&edge.R-edge.B>=70;
+   }
    public Point? Sample(Bitmap image,Rectangle bar,Point cursor,long now){
     if(now<quiet)return null;
     bool wide=bar.Width>bar.Height;
@@ -72,11 +84,11 @@ namespace CatCursorDesktop {
     if(bounds!=bar||now-lastSample>650){cells=null;bounds=bar;}
     lastSample=now;
     if(cells==null)cells=new Cell[length/step];
-    int first=-1,last=-1,changed=0,amberStart=-1,amberEnd=-1;
+    int first=-1,last=-1,changed=0,amberStart=-1,amberEnd=-1,run=0;
     for(int i=0;i<cells.Length;i++){
      int mid=i*step+4;
      var point=new Point(bar.X+(wide?mid:side/2),bar.Y+(wide?side/2:mid));
-     if(Math.Abs(point.X-cursor.X)<40&&Math.Abs(point.Y-cursor.Y)<40){cells[i]=null;continue;}
+     if(Math.Abs(point.X-cursor.X)<40&&Math.Abs(point.Y-cursor.Y)<40){cells[i]=null;run=0;continue;}
      var c=cells[i];
      bool reset=c==null||now-c.last>1600;
      if(reset)c=cells[i]=new Cell{last=now};
@@ -93,19 +105,20 @@ namespace CatCursorDesktop {
       if(Math.Max(Math.Abs(color.R-b.R),Math.Max(Math.Abs(color.G-b.G),Math.Abs(color.B-b.B)))>=23)different++;
      }
      if(different>=5)changed++;
-     c.warm=warm>=8?c.warm+1:0;
-     if(c.warm>=2){if(amberStart<0)amberStart=i;amberEnd=i;}
+     c.warm=warm>=8||Lit(image,wide,mid,side)?c.warm+1:0;
+     run=c.warm>=2?run+1:0;
+     if(run>=3&&run>amberEnd-amberStart+1){amberStart=i-run+1;amberEnd=i;}
      if((!c.away&&different>=5)||(c.away&&different<=1)){
       c.away=!c.away;c.last=now;c.count++;
      }
      if(c.count>=3){if(first<0)first=i;last=i;}
     }
     // Ignore theme changes, desktop transitions and distant simultaneous changes.
-    if(amberEnd-amberStart>=2){first=amberStart;last=amberEnd;}
+    if(first<0&&amberEnd-amberStart>=2){first=amberStart;last=amberEnd;}
     if(changed>18||last-first>16){cells=null;return null;}
     if(first<0)return null;
     int pos=(first+last+1)*step/2;
-    quiet=now+20000;cells=null;
+    quiet=now+60000;cells=null;
     return new Point(bar.X+(wide?pos:side/2),bar.Y+(wide?side/2:pos));
    }
   }
